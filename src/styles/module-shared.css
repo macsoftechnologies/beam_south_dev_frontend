@@ -88,6 +88,7 @@
 /* ── Table styles ── */
 .mod-table-wrap {
   overflow-x: auto;
+  min-height: 280px;
 }
 
 .mod-table {

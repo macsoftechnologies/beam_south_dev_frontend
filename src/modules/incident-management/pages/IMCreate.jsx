@@ -9,7 +9,7 @@ import FloorDrawing from "../../../pages/Request/FloorDrawing/FloorDrawing";
 import { FLOOR_PDFS } from "../../../data/pdfMapping";
 import { ZONE_MAPPING } from "../../../data/zones";
 import { BUILDINGS } from "../../../data/buildings";
-import { getBuildings, getRooms, getFloors, getContractors } from "../../../services/authService";
+import { getBuildings, getRooms, getFloors, getContractors, getUserContactDetails, fetchCurrentUserContact } from "../../../services/authService";
 import IncidentCategoryDropdown from "../components/IncidentCategoryDropdown";
 import IncidentCategoryReferenceTable from "../components/IncidentCategoryReferenceTable";
 import SeverityDropdown, { getCategorySeverityConfig } from "../components/SeverityDropdown";
@@ -295,7 +295,7 @@ const getLoggedInUserObj = () => {
 };
 
 const initialForm = {
-  project: "M3 South", title: "", date: "", time: "", location: "", floor: "", specificLocation: "", contractor: "",
+  project: "M3 South", title: "", date: "", time: "", location: "", floor: "", specificLocation: "", contractor: "", subContractor: "",
   categories: [], actual: "", potential: "", description: "", consequence: "",
   envSpillType: [], envSpillOther: "", envSpilledWhat: "", envCause: "", envQuantity: "", envSpecify: [], envSpecifyOther: "",
   immActions: [],
@@ -308,7 +308,19 @@ const initialForm = {
 function IMCreate() {
   const navigate = useNavigate();
   const [form, setForm] = useState(initialForm);
+  const [userContact, setUserContact] = useState(getUserContactDetails);
   const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    fetchCurrentUserContact().then(c => {
+      if (c) {
+        setUserContact(c);
+        if (c.name && (!form.submitterName || form.submitterName === "User")) {
+          setForm(prev => ({ ...prev, submitterName: c.name }));
+        }
+      }
+    });
+  }, []);
   const [errors, setErrors] = useState({});
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [tempTime, setTempTime] = useState("");
@@ -629,6 +641,7 @@ function IMCreate() {
         floorLevel: level,
         specificLocation: form.specificLocation,
         contractorsInvolved: isContractor ? (myContractorName || form.contractor) : form.contractor,
+        subContractor: form.subContractor ? form.subContractor.trim() : undefined,
         categories: form.categories,
         actualSeverity: finalActual && finalActual !== "N/A" ? Number(finalActual) : undefined,
         potentialSeverity: finalPotential && finalPotential !== "N/A" ? Number(finalPotential) : undefined,
@@ -900,6 +913,19 @@ function IMCreate() {
                         Contractor locked to your company: <strong>{myContractorName || form.contractor}</strong>
                       </span>
                     )}
+                  </div>
+                  <div className="mod-form-group full-width">
+                    <label className="mod-form-label">
+                      Sub Contractor <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 400 }}>(Optional)</span>
+                    </label>
+                    <input
+                      name="subContractor"
+                      type="text"
+                      className="mod-form-input"
+                      placeholder="e.g. Subcontractor company name"
+                      value={form.subContractor || ""}
+                      onChange={handleChange}
+                    />
                   </div>
                 </div>
               </div>
@@ -1283,14 +1309,24 @@ function IMCreate() {
                 )}
               </div>
 
-              {/* 6. Submitted By */}
+              {/* Submitter & Contact Details */}
               <div>
                 <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-main)", borderBottom: "1px solid var(--border-color)", paddingBottom: "8px", marginBottom: "16px" }}>
-                  {isEnv ? "6" : "5"}. Submitted By
+                  {isEnv ? "6" : "5"}. Submitter & Contact Details
                 </div>
-                <div className="mod-form-group full-width" style={{ marginBottom: "16px" }}>
-                  <label className="mod-form-label">Submitted By (Name) <span style={{ color: "#DC2626" }}>*</span></label>
-                  <input name="submitterName" type="text" className="mod-form-input" value={form.submitterName} onChange={handleChange} placeholder="Enter your full name" readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.8 }} />
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "16px" }}>
+                  <div className="mod-form-group" style={{ marginBottom: 0 }}>
+                    <label className="mod-form-label">Submitted By (Name) <span style={{ color: "#DC2626" }}>*</span></label>
+                    <input name="submitterName" type="text" className="mod-form-input" value={form.submitterName || userContact.name} onChange={handleChange} placeholder="Enter your full name" readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} />
+                  </div>
+                  <div className="mod-form-group" style={{ marginBottom: 0 }}>
+                    <label className="mod-form-label">Email Address</label>
+                    <input type="text" className="mod-form-input" value={userContact.email || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} />
+                  </div>
+                  <div className="mod-form-group" style={{ marginBottom: 0 }}>
+                    <label className="mod-form-label">Contact Number</label>
+                    <input type="text" className="mod-form-input" value={userContact.phone || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} />
+                  </div>
                 </div>
               </div>
 

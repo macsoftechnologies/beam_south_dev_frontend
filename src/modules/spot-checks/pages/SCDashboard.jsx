@@ -589,7 +589,7 @@ export default function SCDashboard() {
   // ── Recent Inspections Table List ──
   const filteredDeepDive = useMemo(() => {
     return filteredSpotChecks.filter(r => {
-      if (filter.q && !(r.spotCheckRef + ' ' + (r.activityName || '') + ' ' + (r.location || '') + ' ' + (r.buildingName || '') + ' ' + (r.companyInvolved || '')).toLowerCase().includes(filter.q.toLowerCase())) return false;
+      if (filter.q && !(r.spotCheckRef + ' ' + (r.activityName || '') + ' ' + (r.location || '') + ' ' + (r.buildingName || '') + ' ' + (r.companyInvolved || '') + ' ' + (r.subContractor || '')).toLowerCase().includes(filter.q.toLowerCase())) return false;
       if (filter.compliance && r.chk3_2 !== filter.compliance) return false;
       return true;
     });
@@ -937,7 +937,10 @@ export default function SCDashboard() {
                     <td><b>{r.spotCheckRef || `SC-${r.id}`}</b></td>
                     <td>{r.activityName || "HSE Inspection"}</td>
                     <td>{r.buildingName ? `${r.buildingName} ${r.location ? `(${r.location})` : ''}` : (r.location || "-")}</td>
-                    <td>{r.companyInvolved || "-"}</td>
+                    <td>
+                      <div>{r.companyInvolved || "-"}</div>
+                      {r.subContractor && <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Sub: {r.subContractor}</div>}
+                    </td>
                     <td>{r.inspectorName || r.createdByUserName || "-"}</td>
                     <td>
                       <span className={`badge ${isCompliant ? 'badge-green' : 'badge-red'}`}>

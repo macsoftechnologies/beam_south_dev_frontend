@@ -419,7 +419,7 @@
 
 /* ── Table ── */
 .im-dashboard-container .dash-tablecard { overflow: hidden; }
-.im-dashboard-container .table-wrap { overflow-x: auto; }
+.im-dashboard-container .table-wrap { overflow-x: auto; min-height: 280px; }
 .im-dashboard-container .dash-tablecard table { width: 100%; border-collapse: collapse; text-align: left; }
 .im-dashboard-container .dash-tablecard th {
   padding: 10px 14px;

@@ -209,6 +209,7 @@ export default function SCCreate() {
     location: "",
     activityName: "",
     companyInvolved: "",
+    subContractor: "",
     permitId: "",
     ramsId: "",
 
@@ -458,6 +459,18 @@ export default function SCCreate() {
       showError("Please select the Company / Contractor involved.");
       return;
     }
+    if (!building) {
+      showError("Please select a Location / Building.");
+      return;
+    }
+    if (!level) {
+      showError("Please select a Floor / Level.");
+      return;
+    }
+    if (!form.location && selectedRooms.length === 0) {
+      showError("Please select at least one room from the floor drawing.");
+      return;
+    }
 
     // PTW section checkpoints a to g are mandatory
     const ptwCheckpoints = [
@@ -556,6 +569,7 @@ export default function SCCreate() {
         buildingId: building ? Number(building) : undefined,
         buildingName: form.buildingName || (buildingsList.find(b => String(b.build_id || b.id) === String(building))?.building_name || ""),
         floorLevel: level || form.floorLevel,
+        subContractor: form.subContractor ? form.subContractor.trim() : undefined,
         selectedRooms,
         selectedZones,
         createdByUserId: currentUser?.id,
@@ -712,6 +726,20 @@ export default function SCCreate() {
                 </td>
               </tr>
               <tr>
+                <td className="sc-td-label">
+                  Sub Contractor <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 400 }}>(Optional)</span>
+                </td>
+                <td colSpan="3">
+                  <input
+                    className="mod-form-input"
+                    name="subContractor"
+                    value={form.subContractor || ""}
+                    onChange={handleChange}
+                    placeholder="e.g. Subcontractor company name"
+                  />
+                </td>
+              </tr>
+              <tr>
                 <td className="sc-td-label">Permit ID</td>
                 <td><input className="mod-form-input" name="permitId" value={form.permitId} onChange={handleChange} placeholder="Enter Permit ID" /></td>
                 <td className="sc-td-label">RAMS / SPA ID</td>
@@ -747,7 +775,7 @@ export default function SCCreate() {
               </div>
               {/* Floor / Level */}
               <div className="mod-form-group">
-                <label className="mod-form-label">Floor / Level</label>
+                <label className="mod-form-label">Floor / Level <span style={{ color: "#E32B50" }}>*</span></label>
                 <select
                   className="mod-form-input"
                   value={level}
@@ -784,7 +812,7 @@ export default function SCCreate() {
 
             {/* Specific Location / Rooms */}
             <div className="mod-form-group">
-              <label className="mod-form-label">Specific Location / Rooms <span style={{ color: "var(--text-muted)", fontWeight: 400, fontSize: 12 }}>(Auto-filled from map or enter manually)</span></label>
+              <label className="mod-form-label">Specific Location / Rooms <span style={{ color: "#E32B50" }}>*</span> <span style={{ color: "var(--text-muted)", fontWeight: 400, fontSize: 12 }}>(Auto-filled from map or enter manually)</span></label>
               <input
                 type="text"
                 className="mod-form-input"
@@ -851,7 +879,7 @@ export default function SCCreate() {
           <table className="sc-table">
             <thead>
               <tr style={{ backgroundColor: "var(--bg-dark)" }}>
-                
+
                 <th></th>
                 <th style={{ width: "150px", textAlign: "center", color: "var(--text-main)" }}>Yes / No / N/A</th>
               </tr>

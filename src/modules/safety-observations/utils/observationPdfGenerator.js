@@ -258,12 +258,14 @@ export async function generateObservationClientPdf(data, fileName = "Safety_Obse
           <td style="width: 22%; background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0;">Safety Category</td>
           <td style="width: 28%; padding: 5px 8px; border: 1px solid #e2e8f0;">${obs.safetyCategory || "-"}</td>
         </tr>
+        ${isPositive ? '' : `
         <tr>
           <td style="background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0;">Subcategory</td>
           <td style="padding: 5px 8px; border: 1px solid #e2e8f0;">${obs.subcategory || "N/A"}</td>
           <td style="background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0;">Target Deadline</td>
           <td style="padding: 5px 8px; border: 1px solid #e2e8f0;">${formatDate(obs.deadline)}</td>
         </tr>
+        `}
         <tr>
           <td style="background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0;">Building / Area</td>
           <td style="padding: 5px 8px; border: 1px solid #e2e8f0;">${obs.buildingName || "-"}</td>

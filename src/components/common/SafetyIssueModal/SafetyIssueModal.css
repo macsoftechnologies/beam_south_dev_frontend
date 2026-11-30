@@ -154,12 +154,15 @@
 .flex-1 { flex: 1; }
 .time-input { width: 110px; text-align: center; padding-left: 8px; padding-right: 8px; }
 
-/* Hide default browser calendar icon if custom icon is used */
+/* Calendar picker indicator styling */
 .sim-input[type="date"]::-webkit-calendar-picker-indicator {
-  opacity: 0;
   cursor: pointer;
-  position: absolute;
-  right: 10px;
+  opacity: 0.7;
+  transition: opacity 0.2s ease;
+}
+
+.sim-input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
 }
 
 .sim-btn-outline {

@@ -7,6 +7,7 @@ import { getBuildings, getContractors } from "../../../services/authService";
 import { formatToDenmark24Hour } from "../../../utils/dateUtils";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { resolveHeadsUpCategory } from "./IMDashboard";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 import "../../../styles/module-shared.css";
 import "./IMList.css";
 
@@ -432,21 +433,22 @@ function IMList() {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [itemsPerPage, setItemsPerPage] = useState(50);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
   // Column Filters + top chip filter
   const [filters, setFilters] = useState({
     statusChip: "all", // "all", "open", "closed"
-    category: "",
-    building: "",
-    actualSeverity: "",
-    potentialSeverity: "",
-    investigationLevel: "",
-    contractor: "",
-    stage: "",
-    origin: ""
+    title: "",
+    category: [],
+    building: [],
+    actualSeverity: [],
+    potentialSeverity: [],
+    investigationLevel: [],
+    contractor: [],
+    stage: [],
+    origin: []
   });
 
   const [buildings, setBuildings] = useState([]);
@@ -517,22 +519,37 @@ function IMList() {
         apiFilters.userRole = "CONTRACTOR";
         if (contractorId) apiFilters.contractorId = contractorId;
         if (myContractorName) apiFilters.contractor = myContractorName;
-      } else if (filters.contractor) {
-        apiFilters.contractor = filters.contractor;
+      } else if (Array.isArray(filters.contractor) ? filters.contractor.length > 0 : filters.contractor) {
+        apiFilters.contractor = Array.isArray(filters.contractor) ? filters.contractor.join(',') : filters.contractor;
       }
 
-      if (filters.category) apiFilters.category = filters.category;
-      if (filters.building) apiFilters.building = filters.building;
-      if (filters.actualSeverity) apiFilters.actualSeverity = filters.actualSeverity;
-      if (filters.potentialSeverity) apiFilters.potentialSeverity = filters.potentialSeverity;
+      if (Array.isArray(filters.category) ? filters.category.length > 0 : filters.category) {
+        apiFilters.category = Array.isArray(filters.category) ? filters.category.join(',') : filters.category;
+      }
+      if (Array.isArray(filters.building) ? filters.building.length > 0 : filters.building) {
+        apiFilters.building = Array.isArray(filters.building) ? filters.building.join(',') : filters.building;
+      }
+      if (Array.isArray(filters.actualSeverity) ? filters.actualSeverity.length > 0 : filters.actualSeverity) {
+        apiFilters.actualSeverity = Array.isArray(filters.actualSeverity) ? filters.actualSeverity.join(',') : filters.actualSeverity;
+      }
+      if (Array.isArray(filters.potentialSeverity) ? filters.potentialSeverity.length > 0 : filters.potentialSeverity) {
+        apiFilters.potentialSeverity = Array.isArray(filters.potentialSeverity) ? filters.potentialSeverity.join(',') : filters.potentialSeverity;
+      }
 
-      if (filters.statusChip && filters.statusChip !== "all" && !filters.stage) {
+      if (filters.statusChip && filters.statusChip !== "all" && (!filters.stage || filters.stage.length === 0)) {
         apiFilters.statusChip = filters.statusChip;
       }
 
-      if (filters.investigationLevel) apiFilters.investigationLevel = filters.investigationLevel;
-      if (filters.stage) apiFilters.stage = filters.stage;
-      if (filters.origin) apiFilters.origin = filters.origin;
+      if (Array.isArray(filters.investigationLevel) ? filters.investigationLevel.length > 0 : filters.investigationLevel) {
+        apiFilters.investigationLevel = Array.isArray(filters.investigationLevel) ? filters.investigationLevel.join(',') : filters.investigationLevel;
+      }
+      if (Array.isArray(filters.stage) ? filters.stage.length > 0 : filters.stage) {
+        apiFilters.stage = Array.isArray(filters.stage) ? filters.stage.join(',') : filters.stage;
+      }
+      if (Array.isArray(filters.origin) ? filters.origin.length > 0 : filters.origin) {
+        apiFilters.origin = Array.isArray(filters.origin) ? filters.origin.join(',') : filters.origin;
+      }
+      if (filters.title) apiFilters.search = filters.title;
 
       const response = await getIncidents(apiFilters);
 
@@ -607,7 +624,10 @@ function IMList() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const filteredIncidents = incidents;
+  const filteredIncidents = useMemo(() => {
+    if (!filters.title) return incidents;
+    return incidents.filter(i => (i.title || '').toLowerCase().includes(filters.title.toLowerCase()));
+  }, [incidents, filters.title]);
 
   const currentIncidents = filteredIncidents;
   const total = stats?.kpis?.total !== undefined ? stats.kpis.total : (isContractor ? filteredIncidents.length : totalItems);
@@ -904,6 +924,7 @@ function IMList() {
             <thead>
               <tr>
                 <th className="ith">Ref.No</th>
+                <th className="ith">TITLE</th>
                 <th className="ith">OCCURRED</th>
                 <th className="ith">DATE CREATED</th>
                 <th className="ith">LAST EDITED</th>
@@ -914,115 +935,196 @@ function IMList() {
                 <th className="ith">INV.</th>
                 <th className="ith">CONTRACTOR</th>
                 <th className="ith">ORIGIN</th>
-                <th className="ith" style={{ minWidth: 205, position: "sticky", right: isAdmin ? 60 : 0, zIndex: 3, background: "var(--bg-card, #fff)" }}>STATUS</th>
+                <th className="ith" style={{ minWidth: 205, position: "sticky", right: isAdmin ? 60 : 0, zIndex: 20, background: "var(--bg-card, #fff)" }}>STATUS</th>
                 {isAdmin && (
-                  <th className="ith" style={{ minWidth: 60, width: 60, textAlign: "center", position: "sticky", right: 0, zIndex: 3, background: "var(--bg-card, #fff)" }}>ACTION</th>
+                  <th className="ith" style={{ minWidth: 60, width: 60, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)" }}>ACTION</th>
                 )}
               </tr>
               <tr style={{ background: "var(--bg-card)" }}>
-                <th colSpan="4"></th>
+                <th></th>
                 <th>
-                  <select className="mod-form-select" style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto" }} value={filters.category} onChange={e => handleFilterChange('category', e.target.value)}>
-                    <option value="">All</option>
-                    {orderClass.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <input
+                    type="text"
+                    className="mod-form-input"
+                    style={{ padding: "4px 8px", fontSize: "11px", height: "auto", minWidth: "110px" }}
+                    placeholder="Filter title..."
+                    value={filters.title}
+                    onChange={e => handleFilterChange('title', e.target.value)}
+                  />
+                </th>
+                <th colSpan="3"></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={orderClass}
+                    selected={filters.category}
+                    onChange={vals => handleFilterChange('category', vals)}
+                    placeholder="All"
+                    minWidth="110px"
+                  />
                 </th>
                 <th>
-                  <select className="mod-form-select" style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto" }} value={filters.building} onChange={e => handleFilterChange('building', e.target.value)}>
-                    <option value="">All</option>
-                    {buildings.map((b, i) => {
+                  <TableMultiSelectFilter
+                    options={buildings.map((b, i) => {
                       const bName = b.building_name || b.buildingName || b.name || (typeof b === 'string' ? b : String(b.build_id || i));
-                      return <option key={i} value={bName}>{bName}</option>;
+                      return { label: bName, value: bName };
                     })}
-                  </select>
+                    selected={filters.building}
+                    onChange={vals => handleFilterChange('building', vals)}
+                    placeholder="All"
+                    minWidth="80px"
+                  />
                 </th>
                 <th>
-                  <select className="mod-form-select" style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto" }} value={filters.actualSeverity} onChange={e => handleFilterChange('actualSeverity', e.target.value)}>
-                    <option value="">All</option>
-                    <option value="1">1</option>
-                    <option value="2">2</option>
-                    <option value="3">3</option>
-                    <option value="4">4</option>
-                    <option value="5">5</option>
-                  </select>
+                  <TableMultiSelectFilter
+                    options={["1", "2", "3", "4", "5"]}
+                    selected={filters.actualSeverity}
+                    onChange={vals => handleFilterChange('actualSeverity', vals)}
+                    placeholder="All"
+                    minWidth="60px"
+                  />
                 </th>
                 <th>
-                  <select className="mod-form-select" style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto" }} value={filters.potentialSeverity} onChange={e => handleFilterChange('potentialSeverity', e.target.value)}>
-                    <option value="">All</option>
-                    <option value="1">1</option>
-                    <option value="2">2</option>
-                    <option value="3">3</option>
-                    <option value="4">4</option>
-                    <option value="5">5</option>
-                  </select>
+                  <TableMultiSelectFilter
+                    options={["1", "2", "3", "4", "5"]}
+                    selected={filters.potentialSeverity}
+                    onChange={vals => handleFilterChange('potentialSeverity', vals)}
+                    placeholder="All"
+                    minWidth="60px"
+                  />
                 </th>
                 <th>
-                  <select className="mod-form-select" style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto" }} value={filters.investigationLevel} onChange={e => handleFilterChange('investigationLevel', e.target.value)}>
-                    <option value="">All</option>
-                    <option value="L1">L1</option>
-                    <option value="L2">L2</option>
-                    <option value="L3">L3</option>
-                  </select>
+                  <TableMultiSelectFilter
+                    options={["L1", "L2", "L3"]}
+                    selected={filters.investigationLevel}
+                    onChange={vals => handleFilterChange('investigationLevel', vals)}
+                    placeholder="All"
+                    minWidth="60px"
+                  />
                 </th>
                 <th>
                   {isContractor ? (
                     <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-muted)" }}>{myContractorName || "Contractor"}</span>
                   ) : (
-                    <select className="mod-form-select" style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto" }} value={filters.contractor} onChange={e => handleFilterChange('contractor', e.target.value)}>
-                      <option value="">All</option>
-                      {contractors.map((c, i) => {
+                    <TableMultiSelectFilter
+                      options={contractors.map((c, i) => {
                         const cName = c.subContractorName || c.name || (typeof c === 'string' ? c : String(c.id || i));
-                        return <option key={i} value={cName}>{cName}</option>;
+                        return { label: cName, value: cName };
                       })}
-                    </select>
+                      selected={filters.contractor}
+                      onChange={vals => handleFilterChange('contractor', vals)}
+                      placeholder="All"
+                      minWidth="90px"
+                    />
                   )}
                 </th>
                 <th>
-                  <select className="mod-form-select" style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto" }} value={filters.origin} onChange={e => handleFilterChange('origin', e.target.value)}>
-                    <option value="">All</option>
-                    <option value="Direct">Direct</option>
-                    <option value="Observation">Observation</option>
-                  </select>
+                  <TableMultiSelectFilter
+                    options={[
+                      { label: "Direct", value: "Direct" },
+                      { label: "Observation", value: "Observation" }
+                    ]}
+                    selected={filters.origin}
+                    onChange={vals => handleFilterChange('origin', vals)}
+                    placeholder="All"
+                    minWidth="75px"
+                  />
                 </th>
-                <th style={{ position: "sticky", right: isAdmin ? 60 : 0, zIndex: 3, background: "var(--bg-card, #fff)" }}>
-                  <select
-                    className="mod-form-select"
-                    style={{ padding: "4px 24px 4px 8px", fontSize: "11px", height: "auto", width: "100%", minWidth: "130px" }}
-                    value={filters.stage}
-                    onChange={e => {
-                      const val = e.target.value;
-                      let newChip = "all";
-                      if (val === "OPEN" || val === "HEADS_UP" || val === "INITIAL_REPORT" || val === "INVESTIGATION" || val === "REOPENED") {
-                        newChip = "open";
-                      } else if (val === "CLOSED") {
-                        newChip = "closed";
-                      }
-                      setCurrentPage(1);
-                      setFilters(prev => ({ ...prev, stage: val, statusChip: newChip }));
-                    }}
-                  >
-                    <option value="">All</option>
-                    <option value="OPEN">Open</option>
-                    <option value="HEADS_UP">Heads-Up (1h)</option>
-                    <option value="INITIAL_REPORT">Initial Report (24h)</option>
-                    <option value="INVESTIGATION">Investigation (7d)</option>
-                    <option value="CLOSED">Closed</option>
-                    <option value="REOPENED">Reopened</option>
-                  </select>
+                <th style={{ minWidth: 205, position: "sticky", right: isAdmin ? 60 : 0, zIndex: 20, background: "var(--bg-card, #fff)" }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <TableMultiSelectFilter
+                        options={[
+                          { label: "Open", value: "OPEN" },
+                          { label: "Heads-Up (1h)", value: "HEADS_UP" },
+                          { label: "Initial Report (24h)", value: "INITIAL_REPORT" },
+                          { label: "Investigation (7d)", value: "INVESTIGATION" },
+                          { label: "Closed", value: "CLOSED" },
+                          { label: "Reopened", value: "REOPENED" }
+                        ]}
+                        selected={filters.stage}
+                        onChange={vals => {
+                          let newChip = "all";
+                          const openStages = ["OPEN", "HEADS_UP", "INITIAL_REPORT", "INVESTIGATION", "REOPENED"];
+                          if (vals.length > 0 && vals.every(v => openStages.includes(v))) {
+                            newChip = "open";
+                          } else if (vals.length === 1 && vals[0] === "CLOSED") {
+                            newChip = "closed";
+                          }
+                          setCurrentPage(1);
+                          setFilters(prev => ({ ...prev, stage: vals, statusChip: newChip }));
+                        }}
+                        placeholder="All"
+                        align="right"
+                        minWidth="100px"
+                      />
+                    </div>
+                    {!isAdmin && (filters.title || (Array.isArray(filters.category) && filters.category.length > 0) || (Array.isArray(filters.building) && filters.building.length > 0) || (Array.isArray(filters.actualSeverity) && filters.actualSeverity.length > 0) || (Array.isArray(filters.potentialSeverity) && filters.potentialSeverity.length > 0) || (Array.isArray(filters.investigationLevel) && filters.investigationLevel.length > 0) || (Array.isArray(filters.contractor) && filters.contractor.length > 0) || (Array.isArray(filters.origin) && filters.origin.length > 0) || (Array.isArray(filters.stage) && filters.stage.length > 0)) && (
+                      <button
+                        type="button"
+                        className="mod-btn-outline"
+                        style={{ padding: "2px 8px", fontSize: "11px", height: "24px", whiteSpace: "nowrap" }}
+                        title="Clear all filters"
+                        onClick={() => {
+                          setFilters({
+                            statusChip: "all",
+                            title: "",
+                            category: [],
+                            building: [],
+                            actualSeverity: [],
+                            potentialSeverity: [],
+                            investigationLevel: [],
+                            contractor: [],
+                            stage: [],
+                            origin: []
+                          });
+                          setCurrentPage(1);
+                        }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
                 </th>
                 {isAdmin && (
-                  <th style={{ position: "sticky", right: 0, zIndex: 3, background: "var(--bg-card, #fff)" }}></th>
+                  <th style={{ minWidth: 60, width: 60, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)" }}>
+                    {(filters.title || (Array.isArray(filters.category) && filters.category.length > 0) || (Array.isArray(filters.building) && filters.building.length > 0) || (Array.isArray(filters.actualSeverity) && filters.actualSeverity.length > 0) || (Array.isArray(filters.potentialSeverity) && filters.potentialSeverity.length > 0) || (Array.isArray(filters.investigationLevel) && filters.investigationLevel.length > 0) || (Array.isArray(filters.contractor) && filters.contractor.length > 0) || (Array.isArray(filters.origin) && filters.origin.length > 0) || (Array.isArray(filters.stage) && filters.stage.length > 0)) && (
+                      <button
+                        type="button"
+                        className="mod-btn-outline"
+                        style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
+                        title="Clear all filters"
+                        onClick={() => {
+                          setFilters({
+                            statusChip: "all",
+                            title: "",
+                            category: [],
+                            building: [],
+                            actualSeverity: [],
+                            potentialSeverity: [],
+                            investigationLevel: [],
+                            contractor: [],
+                            stage: [],
+                            origin: []
+                          });
+                          setCurrentPage(1);
+                        }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </th>
                 )}
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={isAdmin ? 14 : 13} style={{ textAlign: "center", padding: "48px 0" }}><Loader size="md" text="Loading Incidents..." /></td></tr>
+                <tr><td colSpan={isAdmin ? 15 : 14} style={{ textAlign: "center", padding: "48px 0" }}><Loader size="md" text="Loading Incidents..." /></td></tr>
               ) : currentIncidents.length === 0 ? (
-                <tr><td colSpan={isAdmin ? 14 : 13} style={{ textAlign: "center", padding: "48px 0", color: "var(--text-muted)" }}>No incidents found</td></tr>
+                <tr><td colSpan={isAdmin ? 15 : 14} style={{ textAlign: "center", padding: "48px 0", color: "var(--text-muted)" }}>No incidents found</td></tr>
               ) : currentIncidents.map(inc => (
                 <tr key={inc.id} onClick={() => navigate(`/incident-management/details/${inc.id}`)} style={{ cursor: "pointer" }}>
-                  <td style={{ maxWidth: "180px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: 600 }}>{inc.caseNumber || inc.title || "—"}</td>
+                  <td style={{ maxWidth: "180px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: 600 }}>{inc.caseNumber || (inc.id ? `INC-2026-${String(inc.id).padStart(4, '0')}` : '—')}</td>
+                  <td style={{ maxWidth: "200px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: 500 }} title={inc.title || ""}>{inc.title || "—"}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{inc.incidentDate || inc.date || "—"}</td>
                   <td style={{ whiteSpace: "nowrap", fontSize: "12px" }}>{inc.createdTime || inc.createdAt ? formatToDenmark24Hour(inc.createdTime || inc.createdAt) : "—"}</td>
                   <td style={{ whiteSpace: "nowrap", fontSize: "12px" }}>{inc.updatedTime || inc.editedAt ? formatToDenmark24Hour(inc.updatedTime || inc.editedAt) : "—"}</td>

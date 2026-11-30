@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import PageHeader from "../../../components/common/PageHeader/PageHeader";
 import { observationService } from "../../../services/observationService";
-import { getContractors } from "../../../services/authService";
+import { getContractors, getUserContactDetails, fetchCurrentUserContact } from "../../../services/authService";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { API_BASE_URL } from "../../../services/api";
 import { formatToDenmark24Hour } from "../../../utils/dateUtils";
@@ -32,6 +32,21 @@ const getFileAttachmentInfo = (p) => {
     return { isDoc: true, type: "TXT", name, color: "#475569", bg: "#f8fafc", border: "#e2e8f0" };
   }
   return { isDoc: false, type: "IMG", name, color: "#3b82f6", bg: "#f8fafc", border: "#e2e8f0" };
+};
+
+const resolveLocationMapUrl = (p) => {
+  if (!p || typeof p !== "string") return "";
+  const trimmed = p.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("data:") || trimmed.startsWith("blob:")) return trimmed;
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
+  const baseUrl = (API_BASE_URL || import.meta.env?.VITE_API_BASE_URL || import.meta.env?.VITE_API_URL || "").replace(/\/+$/, "");
+  const cleanPath = trimmed.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (cleanPath.startsWith("location-maps/") || cleanPath.startsWith("uploads/location-maps/")) {
+    return `${baseUrl}/${cleanPath}`;
+  }
+  const filename = cleanPath.split("/").pop() || cleanPath;
+  return `${baseUrl}/location-maps/${filename}`;
 };
 
 function SODetails() {
@@ -69,6 +84,13 @@ function SODetails() {
   const [pdfDownloadLabel, setPdfDownloadLabel] = useState("Downloading...");
 
   const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+  const [userContact, setUserContact] = useState(getUserContactDetails);
+
+  useEffect(() => {
+    fetchCurrentUserContact().then(c => {
+      if (c) setUserContact(c);
+    });
+  }, []);
   const modCtx = useMemo(() => getModuleUserContext("safety-observations", currentUser), [currentUser]);
   const isContractor = modCtx.isContractor;
   const isDepartment = modCtx.isDepartment;
@@ -82,7 +104,7 @@ function SODetails() {
   const myContractor = useMemo(() => {
     if (!isContractor) return null;
     return (
-      contractorsList.find(c => 
+      contractorsList.find(c =>
         (contractorId && (String(c.id) === String(contractorId) || String(c.subcontractor_id) === String(contractorId))) ||
         (currentUser?.subContractorName && (c.subContractorName === currentUser.subContractorName || c.company_name === currentUser.subContractorName)) ||
         (currentUser?.contractorName && (c.subContractorName === currentUser.contractorName || c.company_name === currentUser.contractorName)) ||
@@ -91,19 +113,20 @@ function SODetails() {
     );
   }, [isContractor, contractorsList, contractorId, currentUser?.subContractorName, currentUser?.contractorName, currentUser?.username]);
 
-  const myContractorName = 
-    myContractor?.subContractorName || 
-    myContractor?.company_name || 
-    myContractor?.name || 
-    currentUser?.subContractorName || 
-    currentUser?.contractorName || 
-    (contractorsList.some(c => c.subContractorName === currentUser?.companyName || c.company_name === currentUser?.companyName) ? (currentUser?.companyName || currentUser?.company_name) : "") || 
+  const myContractorName =
+    myContractor?.subContractorName ||
+    myContractor?.company_name ||
+    myContractor?.name ||
+    currentUser?.subContractorName ||
+    currentUser?.contractorName ||
+    (contractorsList.some(c => c.subContractorName === currentUser?.companyName || c.company_name === currentUser?.companyName) ? (currentUser?.companyName || currentUser?.company_name) : "") ||
     "";
 
   const handleDeleteObservation = async () => {
     try {
       setIsDeleting(true);
-      await observationService.deleteObservation(id, {
+      const targetId = data?.observation?.id || id;
+      await observationService.deleteObservation(targetId, {
         userId: currentUser?.id,
         userRole: rawRole,
       });
@@ -119,6 +142,9 @@ function SODetails() {
       setLoading(true);
       const res = await observationService.getObservationDetails(id);
       setData(res);
+      if (res?.observation?.id && String(res.observation.id) !== String(id)) {
+        navigate(`/safety-observations/details/${res.observation.id}`, { replace: true });
+      }
     } catch (err) {
       console.error("Error loading observation details:", err);
     } finally {
@@ -198,7 +224,8 @@ function SODetails() {
         formData.append("photos", file);
       });
 
-      await observationService.contractorReview(id, formData);
+      const targetId = data?.observation?.id || id;
+      await observationService.contractorReview(targetId, formData);
       setShowReviewModal(false);
       setReviewRemarks("");
       setReviewPhotoFiles([]);
@@ -225,7 +252,8 @@ function SODetails() {
 
     try {
       setActionSubmitting(true);
-      await observationService.reassignContractor(id, {
+      const targetId = data?.observation?.id || id;
+      await observationService.reassignContractor(targetId, {
         newContractorId: parseInt(newContractorId, 10),
         newContractorName: contractorName,
         remarks: reassignRemarks,
@@ -254,7 +282,8 @@ function SODetails() {
       formData.append("resolvedByUserName", currentUser.username || currentUser.name || "Contractor User");
       if (currentUser.id) formData.append("resolvedByUserId", currentUser.id);
 
-      await observationService.resolveObservation(id, formData);
+      const targetId = data?.observation?.id || id;
+      await observationService.resolveObservation(targetId, formData);
       setShowResolveModal(false);
       setResolutionNotes("");
       fetchDetails();
@@ -272,9 +301,12 @@ function SODetails() {
     }
     try {
       setActionSubmitting(true);
-      await observationService.closeObservation(id, {
+      const targetId = data?.observation?.id || id;
+      await observationService.closeObservation(targetId, {
         closedBy: currentUser.username || currentUser.name || "Department Lead",
         closedByUserId: currentUser.id,
+        closedByUserRole: rawRole || (isAdmin ? "ADMIN" : "DEPARTMENT"),
+        userRole: rawRole || (isAdmin ? "ADMIN" : "DEPARTMENT"),
         closureComments: closureComments || "Observation verified and closed on site.",
       });
       setShowCloseModal(false);
@@ -297,7 +329,8 @@ function SODetails() {
     }
     try {
       setActionSubmitting(true);
-      const res = await observationService.escalateToIncident(id, {
+      const targetId = data?.observation?.id || id;
+      const res = await observationService.escalateToIncident(targetId, {
         escalatedBy: currentUser.username || currentUser.name || "HSE Lead",
         escalatedByUserId: currentUser.id,
         actualSeverity: escForm.actual,
@@ -335,7 +368,7 @@ function SODetails() {
   return (
     <div className="mod-page">
       <div className="hide-on-print" style={{ marginBottom: "16px", display: "flex", justifyContent: "flex-end" }}>
-        <button onClick={() => navigate("/safety-observations/list")} style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "8px 16px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-main)", fontWeight: 600, fontSize: "13px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+        <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/safety-observations/dashboard"))} style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "8px 16px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-main)", fontWeight: 600, fontSize: "13px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
           Back to Observations
         </button>
@@ -349,12 +382,12 @@ function SODetails() {
             </span>
             <span
               className={`badge ${obs.status === "REJECTED"
-                  ? "badge-red"
-                  : obs.status === "ACCEPTED" || obs.status === "RESOLVED"
-                    ? "badge-orange"
-                    : obs.status === "CLOSED"
-                      ? "badge-green"
-                      : "badge-blue"
+                ? "badge-red"
+                : obs.status === "ACCEPTED" || obs.status === "RESOLVED"
+                  ? "badge-orange"
+                  : obs.status === "CLOSED"
+                    ? "badge-green"
+                    : "badge-blue"
                 }`}
               style={{ fontSize: 12, padding: "4px 10px", fontWeight: 700 }}
             >
@@ -397,25 +430,25 @@ function SODetails() {
             (!isContractor && obs.createdByUserId && String(obs.createdByUserId) === String(currentUser?.id)) ||
             (isContractor && isCurrentAssignedContractor && obs.createdByUserId && String(obs.createdByUserId) === String(currentUser?.id))
           ) && (
-            <button
-              type="button"
-              className="mod-btn-outline"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                fontWeight: 600,
-              }}
-              onClick={() => navigate(`/safety-observations/edit/${obs.id}`)}
-              title="Edit Observation Record Details"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-              Edit Observation
-            </button>
-          )}
+              <button
+                type="button"
+                className="mod-btn-outline"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  fontWeight: 600,
+                }}
+                onClick={() => navigate(`/safety-observations/edit/${obs.id}`)}
+                title="Edit Observation Record Details"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                </svg>
+                Edit Observation
+              </button>
+            )}
 
           {/* Department & Admin Assign / Reassign Contractor */}
           {obs.status !== "CLOSED" && obs.status !== "ESCALATED" && obs.status !== "RESOLVED" && isDeptOrAdmin && !isReadOnly && (
@@ -457,9 +490,14 @@ function SODetails() {
             </button>
           )}
 
-          {/* Department & Admin Close Observation */}
-          {(obs.status === "RESOLVED" || obs.status === "ACCEPTED") && isDeptOrAdmin && !isReadOnly && (
-            <button className="mod-btn-primary" style={{ background: "#131E40", borderColor: "#131E40", color: "#fff" }} onClick={() => setShowCloseModal(true)}>
+          {/* Department & Admin Close Observation (Can close in any active status) */}
+          {obs.status !== "CLOSED" && isDeptOrAdmin && !isReadOnly && (
+            <button
+              className="mod-btn-primary"
+              style={{ background: "#131E40", borderColor: "#131E40", color: "#fff" }}
+              onClick={() => setShowCloseModal(true)}
+              title="Close observation (Admin & Department only)"
+            >
               Sign-Off & Close
             </button>
           )}
@@ -601,7 +639,7 @@ function SODetails() {
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Safety Category</div>
               <div>{obs.safetyCategory}</div>
 
-              {obs.subcategory && (
+              {!isPositive && obs.subcategory && (
                 <>
                   <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Subcategory</div>
                   <div style={{ fontWeight: 600, color: "var(--text-main)" }}>{obs.subcategory}</div>
@@ -611,8 +649,21 @@ function SODetails() {
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Assigned Contractor</div>
               <div style={{ fontWeight: 600, color: "var(--nne-brand-blue)" }}>{obs.assignedContractorName || "Not Assigned"}</div>
 
+              {obs.subContractor && (
+                <>
+                  <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Sub Contractor</div>
+                  <div style={{ fontWeight: 600, color: "var(--text-main)" }}>{obs.subContractor}</div>
+                </>
+              )}
+
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Reporter</div>
               <div>{obs.createdByUserName || obs.createdByRole}</div>
+
+              <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Reporter Email</div>
+              <div>{userContact.email || "—"}</div>
+
+              <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Reporter Contact</div>
+              <div>{userContact.phone || "—"}</div>
 
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Observation Date & Time</div>
               <div>
@@ -636,13 +687,54 @@ function SODetails() {
             </div>
             <div className="mod-card-body obs-detail-grid">
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Project</div>
-              <div>{obs.projectName || "-"}</div>
+              <div>{obs.projectName || "M3SOUTH"}</div>
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Building</div>
               <div>{obs.buildingName || "-"}</div>
+              {obs.floorLevel && (
+                <>
+                  <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Floor / Level</div>
+                  <div>{obs.floorLevel}</div>
+                </>
+              )}
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Location Detail</div>
               <div>{obs.specificLocation || "-"}</div>
             </div>
           </div>
+
+          {/* Location Floor Map (matching exportable PDF) */}
+          {obs.locationMapImage && (
+            <div className="mod-card mb-4" style={{ overflow: "hidden" }}>
+              <div className="mod-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span className="mod-card-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#16a34a", display: "inline-block" }}></span>
+                  Location Floor Map &bull; {obs.buildingName || "Building"} {obs.floorLevel ? `(${obs.floorLevel})` : ""}
+                </span>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>
+                  {obs.specificLocation || "Zone / Specific Work Area"}
+                </span>
+              </div>
+              <div className="mod-card-body" style={{ padding: "12px", background: "var(--bg-card-subtle, #f8fafc)" }}>
+                <a
+                  href={resolveLocationMapUrl(obs.locationMapImage)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ display: "block", textDecoration: "none" }}
+                  title="Click to view full image in new tab"
+                >
+                  <div style={{ background: "#ffffff", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", width: "100%", display: "flex", justifyContent: "center" }}>
+                    <img
+                      src={resolveLocationMapUrl(obs.locationMapImage)}
+                      alt="Location Floor Map"
+                      style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                    />
+                  </div>
+                </a>
+              </div>
+            </div>
+          )}
 
           <div className="mod-card mb-4">
             <div className="mod-card-header">
@@ -1075,11 +1167,11 @@ function SODetails() {
         </div>
       )}
 
-      {/* Department Close Modal */}
+      {/* Department & Admin Close Modal */}
       {showCloseModal && (
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(15,23,42,0.6)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ background: "#fff", width: 480, borderRadius: 12, padding: 24 }}>
-            <h3 style={{ margin: "0 0 16px", color: "var(--nne-brand-blue)" }}>Department Closeout & Sign-Off</h3>
+            <h3 style={{ margin: "0 0 16px", color: "var(--nne-brand-blue)" }}>Observation Closeout & Sign-Off</h3>
             <div className="mod-form-group">
               <label className="mod-form-label">Closure Comments</label>
               <textarea

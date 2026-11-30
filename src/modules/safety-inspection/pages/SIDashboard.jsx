@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { safetyInspectionService } from "../../../services/safetyInspectionService";
+import { getBuildings, getFloors } from "../../../services/authService";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 import "./SIDashboard.css";
 
 // ── Icons ──
@@ -58,7 +60,25 @@ export default function SIDashboard() {
     recentInspections: []
   });
   const [isLoading, setIsLoading] = useState(true);
-  const [filter, setFilter] = useState({ q: '', status: '' });
+  const [filter, setFilter] = useState({ q: '', status: [], building: [], floor: [] });
+  const [buildingsList, setBuildingsList] = useState([]);
+  const [floorsList, setFloorsList] = useState([]);
+
+  useEffect(() => {
+    const loadSelectors = async () => {
+      try {
+        const [bRes, fRes] = await Promise.all([
+          getBuildings(1, 1000),
+          getFloors(1, 1000),
+        ]);
+        setBuildingsList(bRes?.data ?? []);
+        setFloorsList(fRes?.data ?? []);
+      } catch (err) {
+        console.error("Failed to load location filters data in SIDashboard", err);
+      }
+    };
+    loadSelectors();
+  }, []);
 
   useEffect(() => {
     const loadStats = async () => {
@@ -73,6 +93,83 @@ export default function SIDashboard() {
     };
     loadStats();
   }, []);
+
+  const allBuildingOptions = useMemo(() => {
+    const list = [...buildingsList];
+    const seen = new Set(list.map(b => String(b.building_name || '').toLowerCase()));
+    (stats.recentInspections || []).forEach(r => {
+      if (r.buildingName && !seen.has(String(r.buildingName).toLowerCase())) {
+        seen.add(String(r.buildingName).toLowerCase());
+        list.push({ build_id: r.building_id || r.buildingId || r.buildingName, building_name: r.buildingName });
+      }
+    });
+    return list;
+  }, [buildingsList, stats.recentInspections]);
+
+  const availableFloors = useMemo(() => {
+    if (!filter.building || filter.building.length === 0) {
+      const seen = new Set();
+      const list = [];
+      floorsList.forEach(f => {
+        if (f.floor_name && !seen.has(f.floor_name)) {
+          seen.add(f.floor_name);
+          list.push(f);
+        }
+      });
+      (stats.recentInspections || []).forEach(r => {
+        if (r.floorLevel && !seen.has(r.floorLevel)) {
+          seen.add(r.floorLevel);
+          list.push({ fl_id: r.floorLevel, floor_name: r.floorLevel });
+        }
+      });
+      return list;
+    }
+
+    const targetBuildingNames = [];
+    const targetBuildingIds = [];
+    (Array.isArray(filter.building) ? filter.building : [filter.building]).forEach(bVal => {
+      const matched = allBuildingOptions.find(b =>
+        String(b.build_id || b.id) === String(bVal) ||
+        String(b.building_name).toLowerCase() === String(bVal).toLowerCase()
+      );
+      if (matched) {
+        targetBuildingNames.push(String(matched.building_name).toLowerCase());
+        targetBuildingIds.push(String(matched.build_id || matched.id));
+      } else {
+        targetBuildingNames.push(String(bVal).toLowerCase());
+        targetBuildingIds.push(String(bVal));
+      }
+    });
+
+    let list = floorsList.filter(f => targetBuildingIds.includes(String(f.build_id)));
+    const seen = new Set(list.map(f => f.floor_name));
+    (stats.recentInspections || []).forEach(r => {
+      if (r.floorLevel && !seen.has(r.floorLevel)) {
+        if (targetBuildingNames.includes(String(r.buildingName || '').toLowerCase())) {
+          seen.add(r.floorLevel);
+          list.push({ fl_id: r.floorLevel, floor_name: r.floorLevel });
+        }
+      }
+    });
+    return list;
+  }, [filter.building, floorsList, allBuildingOptions, stats.recentInspections]);
+
+  const handleBuildingChange = (e) => {
+    const val = e.target.value;
+    setFilter(prev => ({
+      ...prev,
+      building: val,
+      floor: ''
+    }));
+  };
+
+  const handleFloorChange = (e) => {
+    const val = e.target.value;
+    setFilter(prev => ({
+      ...prev,
+      floor: val
+    }));
+  };
 
   const weeklyTrend = stats.weeklyTrend && stats.weeklyTrend.length > 0 
     ? stats.weeklyTrend 
@@ -94,7 +191,22 @@ export default function SIDashboard() {
     const num = r.inspectionNumber || `SI${r.id}`;
     const site = r.buildingName || '';
     if (filter.q && !(num + ' ' + site).toLowerCase().includes(filter.q.toLowerCase())) return false;
-    if (filter.status && r.status !== filter.status) return false;
+    if (Array.isArray(filter.building) && filter.building.length > 0) {
+      const matchesBuilding = filter.building.some(bVal => {
+        const bObj = allBuildingOptions.find(b => String(b.build_id || b.id) === String(bVal));
+        const bNameTarget = bObj ? bObj.building_name : bVal;
+        return String(site).toLowerCase().includes(String(bNameTarget).toLowerCase());
+      });
+      if (!matchesBuilding) return false;
+    }
+    if (Array.isArray(filter.floor) && filter.floor.length > 0) {
+      if (!filter.floor.some(fl => String(r.floorLevel || '').toLowerCase().includes(fl.toLowerCase()))) return false;
+    }
+    if (Array.isArray(filter.status) && filter.status.length > 0) {
+      const isClosed = r.status === 'CLOSED' || r.status === 'COMPLETED' || r.isCompleted;
+      const currentStatus = isClosed ? 'CLOSED' : 'IN_PROGRESS';
+      if (!filter.status.includes(currentStatus) && !filter.status.includes(r.status)) return false;
+    }
     return true;
   });
 
@@ -204,11 +316,16 @@ export default function SIDashboard() {
         </div>
         <div className="dd-filters">
           <input className="df-input" style={{ flex: 1 }} placeholder="Search Reference or Building..." value={filter.q} onChange={e => setFilter({ ...filter, q: e.target.value })} />
-          <select className="df-input" value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}>
-            <option value="">All Statuses</option>
-            <option value="CLOSED">Closed</option>
-            <option value="IN_PROGRESS">In Progress</option>
-          </select>
+          {(filter.building.length > 0 || filter.floor.length > 0 || filter.status.length > 0 || filter.q) && (
+            <button
+              type="button"
+              className="mod-btn-outline"
+              style={{ height: '30px', padding: '0 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
+              onClick={() => setFilter({ q: '', status: [], building: [], floor: [] })}
+            >
+              <i className="ti ti-x"></i> Clear
+            </button>
+          )}
         </div>
         <div className="table-wrap">
           <table>
@@ -220,6 +337,51 @@ export default function SIDashboard() {
                 <th>Inspector</th>
                 <th>Status</th>
                 <th>Date</th>
+              </tr>
+              <tr style={{ background: "var(--bg-card)" }}>
+                <th></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={allBuildingOptions.map(b => ({ label: b.building_name, value: String(b.build_id || b.id) }))}
+                    selected={filter.building}
+                    onChange={vals => setFilter(prev => ({ ...prev, building: vals, floor: [] }))}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={availableFloors.map(f => ({ label: f.floor_name, value: f.floor_name }))}
+                    selected={filter.floor}
+                    onChange={vals => setFilter(prev => ({ ...prev, floor: vals }))}
+                    placeholder="All"
+                  />
+                </th>
+                <th></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={[
+                      { label: "Closed", value: "CLOSED" },
+                      { label: "In Progress", value: "IN_PROGRESS" }
+                    ]}
+                    selected={filter.status}
+                    onChange={vals => setFilter(prev => ({ ...prev, status: vals }))}
+                    placeholder="All"
+                    align="right"
+                  />
+                </th>
+                <th>
+                  {(filter.building.length > 0 || filter.floor.length > 0 || filter.status.length > 0 || filter.q) && (
+                    <button
+                      type="button"
+                      className="mod-btn-outline"
+                      style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
+                      title="Clear filters"
+                      onClick={() => setFilter({ q: '', status: [], building: [], floor: [] })}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </th>
               </tr>
             </thead>
             <tbody>

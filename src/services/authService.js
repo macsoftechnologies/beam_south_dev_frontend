@@ -47,6 +47,45 @@ export const getUser = () => {
     }
 };
 
+export const getUserContactDetails = () => {
+    try {
+        const u = localStorage.getItem("user");
+        const parsed = u ? JSON.parse(u) : {};
+        const temp = (() => {
+            try { return JSON.parse(localStorage.getItem("tempUser") || "{}"); } catch { return {}; }
+        })();
+        
+        const name = parsed.employeeName || parsed.name || parsed.username || temp.username || "User";
+        const email = parsed.email || temp.email || (['superadmin', 'admin'].includes(String(parsed.role || parsed.userType || '').toLowerCase()) ? 'superadmin@safesiteworks.com' : "");
+        const phone = parsed.phone || parsed.phonenumber || temp.phonenumber || "";
+        const role = parsed.role || parsed.userType || temp.userType || "";
+        const company = parsed.subContractorName || parsed.companyName || temp.companyName || "";
+
+        return { name, email, phone, role, company };
+    } catch {
+        return { name: "User", email: "", phone: "", role: "", company: "" };
+    }
+};
+
+export const fetchCurrentUserContact = async () => {
+    try {
+        const cached = getUserContactDetails();
+        if (cached.email && cached.phone) {
+            return cached;
+        }
+        const res = await api.get("/auth/profile");
+        if (res.data?.user) {
+            const current = getUser();
+            const merged = { ...current, ...res.data.user };
+            localStorage.setItem("user", JSON.stringify(merged));
+            return getUserContactDetails();
+        }
+    } catch (e) {
+        // Ignore fallback
+    }
+    return getUserContactDetails();
+};
+
 export const logout = async () => {
     try {
         await api.post("/auth/logout");

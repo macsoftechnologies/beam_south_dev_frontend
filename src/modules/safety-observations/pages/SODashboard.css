@@ -169,7 +169,7 @@
   padding: 6px 10px !important; border: 1px solid var(--border-color); border-radius: 6px !important;
   font-size: 0.75rem !important; background: var(--bg-main); color: var(--text-main) !important; outline: none; height: 30px !important;
 }
-.so-dashboard-container .table-wrap { overflow-x: auto; max-height: 400px; overflow-y: auto; position: relative; }
+.so-dashboard-container .table-wrap { overflow-x: auto; min-height: 280px; max-height: 400px; overflow-y: auto; position: relative; }
 .so-dashboard-container .table-wrap table { width: 100%; border-collapse: collapse; text-align: left; }
 .so-dashboard-container .table-wrap th {
   padding: 10px 16px !important; font-size: 0.7rem !important; font-weight: 800 !important; text-transform: uppercase; color: var(--text-muted) !important;

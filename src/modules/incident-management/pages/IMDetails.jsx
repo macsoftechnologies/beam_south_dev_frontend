@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import PageHeader from "../../../components/common/PageHeader/PageHeader";
 import { getIncidentById, updateHeadsUp, approveHeadsUp, submitInitialReport, approveInitialReport, getActionItems, addActionItem, updateActionItem, deleteActionItem, deleteIncident, saveInvestigation, reviewInvestigation, closeIncident, reopenIncident, exportIncidentPdf, uploadIncidentAttachment, returnForRevision } from "../../../services/incidentService";
-import { getBuildings, getFloors, getContractors, getRooms } from "../../../services/authService";
+import { getBuildings, getFloors, getContractors, getRooms, getUserContactDetails, fetchCurrentUserContact } from "../../../services/authService";
 import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import Loader from "../../../components/common/Loader/Loader";
 import FloorDrawing from "../../../pages/Request/FloorDrawing/FloorDrawing";
@@ -36,6 +36,27 @@ const getAttachmentUrl = (url) => {
     clean = clean.replace(/^uploads\//, "");
   }
   return `${baseUrl}/${clean}`;
+};
+
+const resolveLocationMapUrl = (raw) => {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+
+  const envBase = (
+    import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_URL ||
+    ''
+  ).replace(/\/+$/, '');
+
+  const clean = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (clean.startsWith('location-maps/') || clean.startsWith('uploads/location-maps/')) {
+    return `${envBase}/${clean}`;
+  }
+  const filename = clean.split('/').pop() || clean;
+  return `${envBase}/location-maps/${filename}`;
 };
 
 const getFileAttachmentInfo = (p) => {
@@ -872,6 +893,7 @@ export default function IMDetails() {
   const [huFloorLevel, setHuFloorLevel] = useState("");
   const [huSpecificLocation, setHuSpecificLocation] = useState("");
   const [huContractor, setHuContractor] = useState("");
+  const [huSubContractor, setHuSubContractor] = useState("");
   const [huCategories, setHuCategories] = useState([]);
   const [huActualSeverity, setHuActualSeverity] = useState("");
   const [huPotentialSeverity, setHuPotentialSeverity] = useState("");
@@ -888,6 +910,13 @@ export default function IMDetails() {
   const [huGatekeeperInformed, setHuGatekeeperInformed] = useState(null);
   const [huGatekeeperName, setHuGatekeeperName] = useState("");
   const [huSubmitterName, setHuSubmitterName] = useState(() => getLoggedInUser());
+  const [userContact, setUserContact] = useState(getUserContactDetails);
+
+  useEffect(() => {
+    fetchCurrentUserContact().then(c => {
+      if (c) setUserContact(c);
+    });
+  }, []);
   const [huSignature, setHuSignature] = useState(false);
   const [huSubmittedTime, setHuSubmittedTime] = useState("");
 
@@ -918,6 +947,7 @@ export default function IMDetails() {
 
   // Step 2 Initial Report States
   const [irErrors, setIrErrors] = useState({});
+  const [irTitle, setIrTitle] = useState("");
   const [irInjuredName, setIrInjuredName] = useState("");
   const [irInjuredCompany, setIrInjuredCompany] = useState("");
   const [irInjuredSupervisor, setIrInjuredSupervisor] = useState("");
@@ -1049,6 +1079,7 @@ export default function IMDetails() {
   const [invRootCauses, setInvRootCauses] = useState([]);
   const [invFactors, setInvFactors] = useState([]);
   const [invErrors, setInvErrors] = useState({});
+  const [invTitle, setInvTitle] = useState("");
 
   const [invPreSev, setInvPreSev] = useState(null);
   const [invPostSev, setInvPostSev] = useState(null);
@@ -1468,6 +1499,10 @@ export default function IMDetails() {
   };
 
   const handleSaveHeadsUp = async () => {
+    if (!huTitle || !huTitle.trim()) {
+      showError("Incident Title is required");
+      return;
+    }
     if (!huContractor) {
       showError("Contractor(s) Involved is required");
       return;
@@ -1498,6 +1533,7 @@ export default function IMDetails() {
         floorLevel: huFloorLevel,
         specificLocation: huSpecificLocation,
         contractorsInvolved: huContractor,
+        subContractor: huSubContractor ? huSubContractor.trim() : undefined,
         categories: huCategories,
         actualSeverity: finalActual && finalActual !== "N/A" ? Number(finalActual) : undefined,
         potentialSeverity: finalPotential && finalPotential !== "N/A" ? Number(finalPotential) : undefined,
@@ -1706,14 +1742,11 @@ export default function IMDetails() {
       const isClosedInc = Boolean(inc?.closedBy || inc?.status === 2 || stage === "CLOSED" || rawIncident?.closedBy || rawIncident?.status === 2);
       const reopenLogs = Array.isArray(inc?.reopenLogs) ? inc.reopenLogs : (Array.isArray(rawIncident?.reopenLogs) ? rawIncident.reopenLogs : []);
       const isReopenedInc = reopenLogs.length > 0 && !isClosedInc;
-      if (isReopenedInc && isContractorUser()) {
-        setIsEditingInvestigation(false);
-        setIsEditingInitialReport(false);
-        setIsEditingHeadsUp(false);
-      }
 
       // Hydrate Heads-Up specific states
       setHuTitle(hu.title || inc.title || "");
+      setIrTitle(inc.title || hu.title || "");
+      setInvTitle(inc.title || hu.title || "");
       setHuProject(hu.projectName || inc.projectName || "M3 South");
       setHuDate(inc.incidentDate || inc.date || "");
       setHuTime(inc.incidentTime || inc.time || "");
@@ -1727,6 +1760,8 @@ export default function IMDetails() {
         setSelectedRooms(roomsArr);
       }
       setHuContractor(inc.contractorsInvolved || hu.contractorsInvolved || "");
+      setHuSubContractor(inc.subContractor || hu.subContractor || "");
+      setHuLocationMapImage(inc.locationMapImage || hu.locationMapImage || null);
       let huCatList = [];
       if (Array.isArray(hu.categories) && hu.categories.length > 0) {
         huCatList = hu.categories;
@@ -3034,6 +3069,15 @@ export default function IMDetails() {
   const isReopenedToStep2 = isCurrentlyReopened && reopenedStep === 2;
   const isReopenedToStep3 = isCurrentlyReopened && reopenedStep === 3;
 
+  const reopenTs = lastReopenLog?.reopenedTime || lastReopenLog?.timestamp;
+  const isHuReapproved = Boolean(headsUpData?.approvedTime && reopenTs && new Date(headsUpData.approvedTime) > new Date(reopenTs));
+  const isIrReapproved = Boolean(initialReportData?.approvedTime && reopenTs && new Date(initialReportData.approvedTime) > new Date(reopenTs));
+  const isInvReapproved = Boolean(investigationData?.reviewedTime && reopenTs && new Date(investigationData.reviewedTime) > new Date(reopenTs));
+
+  const isHuPendingReview = !headsUpApproved || (isReopenedToStep1 && !isHuReapproved);
+  const isIrPendingReview = (!initialReportApproved && initialReportSubmitted) || (isReopenedToStep2 && !isIrReapproved);
+  const isInvPendingReview = (!investigationApproved && investigationSubmitted) || (isReopenedToStep3 && !isInvReapproved);
+
   if (!rawIncident) {
     return (
       <div className="mod-page">
@@ -3046,20 +3090,23 @@ export default function IMDetails() {
   }
 
   const areAllStepsCompleted = Boolean(
-    headsUpApproved &&
-    (initialReportApproved || (isNoFurtherInvestigation && !hasInitialReportData)) &&
-    (investigationApproved || (isNoFurtherInvestigation && !hasInvestigationData))
+    (headsUpApproved && (!isReopenedToStep1 || isHuReapproved)) &&
+    ((initialReportApproved && (!isReopenedToStep2 || isIrReapproved)) || (isNoFurtherInvestigation && !hasInitialReportData)) &&
+    ((investigationApproved && (!isReopenedToStep3 || isInvReapproved)) || (isNoFurtherInvestigation && !hasInvestigationData))
   );
 
   const isStep3PendingClosure = !isClosed && (
     (investigationApproved && areAllStepsCompleted) ||
-    (isNoFurtherInvestigation && hasInitialReportData && initialReportApproved)
+    (isNoFurtherInvestigation && hasInitialReportData && initialReportApproved && (!isReopenedToStep2 || isIrReapproved))
   );
 
   // Single source of truth for step statuses shared between tabs and timeline
   const getStepStatusInfo = (stepKey) => {
     if (stepKey === "headsUp" || stepKey === 1) {
       if (isReopenedToStep1) {
+        if (isHuReapproved) {
+          return { label: "COMPLETED", state: "done", chipClass: "chip-approved" };
+        }
         return { label: "REOPENED", state: "current", chipClass: "chip-inprogress" };
       }
       const hist = headsUpData?.editHistory || [];
@@ -3078,6 +3125,9 @@ export default function IMDetails() {
 
     if (stepKey === "initialReport" || stepKey === 2) {
       if (isReopenedToStep2) {
+        if (isIrReapproved) {
+          return { label: "COMPLETED", state: "done", chipClass: "chip-approved" };
+        }
         return { label: "REOPENED", state: "current", chipClass: "chip-inprogress" };
       }
       const hist = initialReportData?.editHistory || [];
@@ -3099,6 +3149,11 @@ export default function IMDetails() {
 
     if (stepKey === "investigation" || stepKey === 3) {
       if (isReopenedToStep3) {
+        if (isInvReapproved) {
+          return !isClosed
+            ? { label: "PENDING CLOSURE", state: "pending_closure", chipClass: "chip-inprogress" }
+            : { label: "COMPLETED", state: "done", chipClass: "chip-approved" };
+        }
         return { label: "REOPENED", state: "current", chipClass: "chip-inprogress" };
       }
       const hist = investigationData?.editHistory || [];
@@ -3133,9 +3188,72 @@ export default function IMDetails() {
     const effectStr = invEffect || "Incident Event";
     const effectLabel = "INCIDENT / EFFECT";
 
+    const wrapSvgLines = (text, maxChars = 20, maxLines = 6) => {
+      if (!text) return [];
+      const words = String(text).trim().split(/\s+/);
+      const lines = [];
+      let currentLine = '';
+
+      for (const word of words) {
+        if (word.length > maxChars) {
+          if (currentLine) {
+            lines.push(currentLine);
+            currentLine = '';
+          }
+          let remaining = word;
+          while (remaining.length > maxChars) {
+            lines.push(remaining.slice(0, maxChars));
+            remaining = remaining.slice(maxChars);
+          }
+          currentLine = remaining;
+        } else {
+          const testLine = currentLine ? `${currentLine} ${word}` : word;
+          if (testLine.length <= maxChars) {
+            currentLine = testLine;
+          } else {
+            lines.push(currentLine);
+            currentLine = word;
+          }
+        }
+      }
+      if (currentLine) {
+        lines.push(currentLine);
+      }
+
+      if (lines.length > maxLines) {
+        const kept = lines.slice(0, maxLines);
+        if (kept[maxLines - 1].length <= maxChars - 3) {
+          kept[maxLines - 1] += '...';
+        } else {
+          kept[maxLines - 1] = kept[maxLines - 1].slice(0, maxChars - 3) + '...';
+        }
+        return kept;
+      }
+
+      return lines;
+    };
+
+    const effectLines = wrapSvgLines(effectStr, 20, 6);
+    const lineCount = Math.max(1, effectLines.length);
+    const boxW = 190;
+    const boxH = Math.max(90, 48 + lineCount * 17);
+    const boxX = spineX2 + 25;
+    const boxY = spineY - boxH / 2;
+    const centerX = boxX + boxW / 2;
+    const headerY = boxY + 22;
+    const separatorY = boxY + 30;
+    const lineHeight = 16;
+    const effectFontSize = lineCount > 2 ? 11 : 12;
+
+    const availableTop = separatorY + 14;
+    const availableBottom = boxY + boxH - 10;
+    const availableHeight = availableBottom - availableTop;
+    const totalTextHeight = (lineCount - 1) * lineHeight;
+    const startY = availableTop + (availableHeight - totalTextHeight) / 2;
+
     return (
       <div className="fishbone-wrap" style={{ border: "1px solid var(--border-color)", borderRadius: 12, background: "#f8fafc", padding: "20px", overflowX: "auto", marginTop: 12, position: "relative" }}>
-        <svg viewBox={`-150 0 1150 ${H}`} style={{ display: "block", minWidth: 800, width: "100%", height: "auto" }} onMouseLeave={() => setFbTooltip(null)}>
+        <svg viewBox={`-150 0 1180 ${H}`} style={{ display: "block", minWidth: 800, width: "100%", height: "auto" }} onMouseLeave={() => setFbTooltip(null)}>
           <defs>
             <marker id="fbArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
               <path d="M0,0 L10,5 L0,10 z" fill="#0f172a" />
@@ -3159,15 +3277,52 @@ export default function IMDetails() {
           <path d={`M ${spineX2 + 160},${spineY} Q ${spineX2 + 140},${spineY + 10} ${spineX2 + 150},${spineY + 30} Z`} fill="#f8fafc" />
 
           {/* Effect Box inside/near Head */}
-          <rect x={spineX2 + 30} y={spineY - 45} width="180" height="90" rx="8" fill="#fff" stroke="#dc2626" strokeWidth="4" />
-          <text x={spineX2 + 120} y={spineY - 15} fill="#dc2626" fontSize="15" fontWeight="800" textAnchor="middle">{effectLabel}</text>
-          <text x={spineX2 + 120} y={spineY + 15} fill="#0f172a" fontSize="14" fontWeight="700" textAnchor="middle" style={{ cursor: "pointer" }}
+          <rect
+            x={boxX}
+            y={boxY}
+            width={boxW}
+            height={boxH}
+            rx="8"
+            fill="#fff"
+            stroke="#dc2626"
+            strokeWidth="4"
+            style={{ cursor: "pointer" }}
+            onMouseEnter={(e) => setFbTooltip({ text: effectStr, x: e.clientX, y: e.clientY })}
+            onMouseMove={(e) => setFbTooltip({ text: effectStr, x: e.clientX, y: e.clientY })}
+            onMouseLeave={() => setFbTooltip(null)}
+          />
+          <text
+            x={centerX}
+            y={headerY}
+            fill="#dc2626"
+            fontSize="14"
+            fontWeight="800"
+            textAnchor="middle"
+            style={{ cursor: "pointer" }}
             onMouseEnter={(e) => setFbTooltip({ text: effectStr, x: e.clientX, y: e.clientY })}
             onMouseMove={(e) => setFbTooltip({ text: effectStr, x: e.clientX, y: e.clientY })}
             onMouseLeave={() => setFbTooltip(null)}
           >
-            {effectStr.length > 22 ? effectStr.substring(0, 20) + '...' : effectStr}
+            {effectLabel}
           </text>
+          <line x1={boxX + 16} y1={separatorY} x2={boxX + boxW - 16} y2={separatorY} stroke="#fecaca" strokeWidth="1.5" />
+          {effectLines.map((line, lIdx) => (
+            <text
+              key={lIdx}
+              x={centerX}
+              y={startY + lIdx * lineHeight}
+              fill="#0f172a"
+              fontSize={effectFontSize}
+              fontWeight="700"
+              textAnchor="middle"
+              style={{ cursor: "pointer" }}
+              onMouseEnter={(e) => setFbTooltip({ text: effectStr, x: e.clientX, y: e.clientY })}
+              onMouseMove={(e) => setFbTooltip({ text: effectStr, x: e.clientX, y: e.clientY })}
+              onMouseLeave={() => setFbTooltip(null)}
+            >
+              {line}
+            </text>
+          ))}
 
           {FISHBONE_CATS.map((cat, c) => {
             const isTop = c < 3;
@@ -3543,11 +3698,11 @@ export default function IMDetails() {
                           {(() => {
                             const canEditStage = !isObserverUser() && (
                               (stg.key === "headsUp" && isReopenedToStep1)
-                                ? ((isNneUser() || isAdminUser()) && !isContractorUser())
+                                ? true
                                 : (stg.key === "initialReport" && isReopenedToStep2)
-                                  ? ((isNneUser() || isAdminUser()) && !isContractorUser())
+                                  ? true
                                   : (stg.key === "investigation" && isReopenedToStep3)
-                                    ? ((isNneUser() || isAdminUser()) && !isContractorUser())
+                                    ? true
                                     : !isFormApproved
                             );
                             if (!canEditStage) return null;
@@ -3766,23 +3921,60 @@ export default function IMDetails() {
   }
   if (headsUpData?.editHistory && Array.isArray(headsUpData.editHistory)) {
     headsUpData.editHistory.forEach(ed => {
+      const isApproved = ed.status === "APPROVED" || (ed.action && String(ed.action).toLowerCase().includes("approve"));
+      const isReopened = ed.status === "REOPENED" || (ed.action && String(ed.action).toLowerCase().includes("reopen"));
       const isReturned = ed.status === "RETURNED_FOR_REVISION" || (ed.action && String(ed.action).toLowerCase().includes("return"));
-      huAudit.push({
-        title: "Heads-Up Notification (1hr)",
-        type: isReturned ? "RETURNED_FOR_REVISION" : "EDITED",
-        user: ed.returnedBy || ed.editedBy || "User",
-        role: ed.role || (isReturned ? "NNE Peer Reviewer" : "Submitter / Editor"),
-        reason: ed.reason || ed.editReason || ed.changes,
-        timestamp: ed.returnedTime || ed.editedTime || ed.timestamp,
-        signature: ed.signature,
-        iconSvg: isReturned ? (
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
-        ) : undefined,
-        color: isReturned ? "#ef4444" : "#f59e0b"
-      });
+      if (isApproved) {
+        huAudit.push({
+          title: "Heads-Up Notification (1hr)",
+          type: "APPROVED",
+          user: ed.approvedBy || "Reviewer",
+          role: ed.role || "NNE Peer Reviewer",
+          timestamp: ed.timestamp || ed.approvedTime,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--color-safe, #10b981)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>,
+          color: "var(--color-safe, #10b981)"
+        });
+      } else if (isReopened) {
+        huAudit.push({
+          title: "Heads-Up Notification (1hr)",
+          type: "REOPENED",
+          user: ed.returnedBy || ed.reopenedBy || "Department User",
+          role: ed.role || "Department User",
+          reason: ed.reason,
+          timestamp: ed.timestamp || ed.reopenedTime,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>,
+          color: "#f59e0b"
+        });
+      } else if (isReturned) {
+        huAudit.push({
+          title: "Heads-Up Notification (1hr)",
+          type: "RETURNED_FOR_REVISION",
+          user: ed.returnedBy || "Reviewer",
+          role: ed.role || "NNE Peer Reviewer",
+          reason: ed.reason,
+          timestamp: ed.returnedTime || ed.timestamp,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>,
+          color: "#ef4444"
+        });
+      } else {
+        huAudit.push({
+          title: "Heads-Up Notification (1hr)",
+          type: "EDITED",
+          user: ed.editedBy || ed.editorName || "Editor",
+          role: ed.role || "Submitter / Editor",
+          reason: ed.reason || ed.editReason || ed.changes,
+          timestamp: ed.editedTime || ed.timestamp,
+          signature: ed.signature,
+          color: "#3b82f6"
+        });
+      }
     });
   }
-  if (headsUpApproved) {
+  const hasHuApprInHist = headsUpData?.editHistory && Array.isArray(headsUpData.editHistory) && headsUpData.editHistory.some(ed => ed.status === "APPROVED");
+  if (headsUpApproved && !hasHuApprInHist) {
     huAudit.push({
       title: "Heads-Up Notification (1hr)", type: "APPROVED",
       user: headsUpData?.approvedBy || "Reviewer", role: headsUpData?.approverRole || "NNE Peer Reviewer",
@@ -3804,23 +3996,60 @@ export default function IMDetails() {
   }
   if (initialReportData?.editHistory && Array.isArray(initialReportData.editHistory)) {
     initialReportData.editHistory.forEach(ed => {
+      const isApproved = ed.status === "APPROVED" || (ed.action && String(ed.action).toLowerCase().includes("approve"));
+      const isReopened = ed.status === "REOPENED" || (ed.action && String(ed.action).toLowerCase().includes("reopen"));
       const isReturned = ed.status === "RETURNED_FOR_REVISION" || (ed.action && String(ed.action).toLowerCase().includes("return"));
-      irAudit.push({
-        title: "Initial Incident Report (24hr)",
-        type: isReturned ? "RETURNED_FOR_REVISION" : "EDITED",
-        user: ed.returnedBy || ed.editedBy || "User",
-        role: ed.role || (isReturned ? "Customer Approver" : "Reporter / Editor"),
-        reason: ed.reason || ed.editReason || ed.changes,
-        timestamp: ed.returnedTime || ed.editedTime || ed.timestamp,
-        signature: ed.signature,
-        iconSvg: isReturned ? (
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
-        ) : undefined,
-        color: isReturned ? "#ef4444" : "#f59e0b"
-      });
+      if (isApproved) {
+        irAudit.push({
+          title: "Initial Incident Report (24hr)",
+          type: "APPROVED",
+          user: ed.approvedBy || "Reviewer",
+          role: ed.role || "Customer Approver",
+          timestamp: ed.timestamp || ed.approvedTime,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>,
+          color: "#8b5cf6"
+        });
+      } else if (isReopened) {
+        irAudit.push({
+          title: "Initial Incident Report (24hr)",
+          type: "REOPENED",
+          user: ed.returnedBy || ed.reopenedBy || "Department User",
+          role: ed.role || "Department User",
+          reason: ed.reason,
+          timestamp: ed.timestamp || ed.reopenedTime,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>,
+          color: "#f59e0b"
+        });
+      } else if (isReturned) {
+        irAudit.push({
+          title: "Initial Incident Report (24hr)",
+          type: "RETURNED_FOR_REVISION",
+          user: ed.returnedBy || "Reviewer",
+          role: ed.role || "Customer Approver",
+          reason: ed.reason,
+          timestamp: ed.returnedTime || ed.timestamp,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>,
+          color: "#ef4444"
+        });
+      } else {
+        irAudit.push({
+          title: "Initial Incident Report (24hr)",
+          type: "EDITED",
+          user: ed.editedBy || ed.editorName || "Editor",
+          role: ed.role || "Reporter / Editor",
+          reason: ed.reason || ed.editReason || ed.changes,
+          timestamp: ed.editedTime || ed.timestamp,
+          signature: ed.signature,
+          color: "#f59e0b"
+        });
+      }
     });
   }
-  if (initialReportApproved) {
+  const hasIrApprInHist = initialReportData?.editHistory && Array.isArray(initialReportData.editHistory) && initialReportData.editHistory.some(ed => ed.status === "APPROVED");
+  if (initialReportApproved && !hasIrApprInHist) {
     const apprName = initialReportData?.approvedBy || initialReportData?.approverRole || "Reviewer";
     irAudit.push({
       title: "Initial Incident Report (24hr)", type: "APPROVED",
@@ -3860,27 +4089,61 @@ export default function IMDetails() {
   }
   if (investigationData?.editHistory && Array.isArray(investigationData.editHistory)) {
     investigationData.editHistory.forEach(ed => {
+      const isApproved = ed.status === "APPROVED" || (ed.action && String(ed.action).toLowerCase().includes("approve")) || (ed.action && String(ed.action).toLowerCase().includes("sign"));
       const isReopen = ed.status === "REOPENED" || (ed.action && String(ed.action).toLowerCase().includes("reopen"));
-      if (isReopen) return; // Reopen steps are tracked directly in reopenAuditSteps
-
       const isReturned = ed.status === "RETURNED_FOR_REVISION" || (ed.action && String(ed.action).toLowerCase().includes("return"));
-      const eventTime = ed.timestamp || ed.returnedTime || ed.editedTime;
-      invAudit.push({
-        title: "Incident Investigation Report (7 days)",
-        type: isReturned ? "RETURNED_FOR_REVISION" : "EDITED",
-        user: ed.returnedBy || ed.editedBy || "User",
-        role: ed.role || (isReturned ? "Site HSE Lead Reviewer" : "Investigator / Editor"),
-        reason: ed.reason || ed.editReason || ed.changes,
-        timestamp: eventTime,
-        signature: ed.signature,
-        iconSvg: isReturned ? (
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
-        ) : undefined,
-        color: isReturned ? "#ef4444" : "#f59e0b"
-      });
+      const eventTime = ed.timestamp || ed.returnedTime || ed.editedTime || ed.approvedTime;
+      if (isApproved) {
+        invAudit.push({
+          title: "Incident Investigation Report (7 days)",
+          type: "APPROVED",
+          user: ed.reviewedBy || ed.approvedBy || "Reviewer",
+          role: ed.role || "Site HSE Lead Reviewer",
+          timestamp: eventTime,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#14b8a6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></svg>,
+          color: "#14b8a6"
+        });
+      } else if (isReopen) {
+        invAudit.push({
+          title: "Incident Investigation Report (7 days)",
+          type: "REOPENED",
+          user: ed.returnedBy || ed.reopenedBy || "Department User",
+          role: ed.role || "Department User",
+          reason: ed.reason,
+          timestamp: ed.timestamp || ed.reopenedTime,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>,
+          color: "#f59e0b"
+        });
+      } else if (isReturned) {
+        invAudit.push({
+          title: "Incident Investigation Report (7 days)",
+          type: "RETURNED_FOR_REVISION",
+          user: ed.returnedBy || "User",
+          role: ed.role || "Site HSE Lead Reviewer",
+          reason: ed.reason || ed.editReason || ed.changes,
+          timestamp: eventTime,
+          signature: ed.signature,
+          iconSvg: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>,
+          color: "#ef4444"
+        });
+      } else {
+        invAudit.push({
+          title: "Incident Investigation Report (7 days)",
+          type: "EDITED",
+          user: ed.editedBy || ed.editorName || "User",
+          role: ed.role || "Investigator / Editor",
+          reason: ed.reason || ed.editReason || ed.changes,
+          timestamp: eventTime,
+          signature: ed.signature,
+          color: "#f59e0b"
+        });
+      }
     });
   }
-  if (investigationApproved) {
+  const hasInvApprInHist = investigationData?.editHistory && Array.isArray(investigationData.editHistory) && investigationData.editHistory.some(ed => ed.status === "APPROVED");
+  if (investigationApproved && !hasInvApprInHist) {
     invAudit.push({
       title: "Incident Investigation Report (7 days)", type: "APPROVED",
       user: investigationData?.reviewedBy || "Reviewer", role: investigationData?.reviewerRole || "Leader",
@@ -4328,6 +4591,12 @@ export default function IMDetails() {
                       ) : "—"}
                     </dd>
                   </div>
+                  {incident.subContractor && (
+                    <div>
+                      <dt style={{ color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "4px" }}>Sub Contractor</dt>
+                      <dd style={{ fontWeight: 500, fontSize: "14px", color: "var(--text-main)" }}>{incident.subContractor}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt style={{ color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "4px" }}>Status</dt>
                     <dd style={{ fontWeight: 500, fontSize: "14px", color: "var(--text-main)" }}>
@@ -4389,6 +4658,12 @@ export default function IMDetails() {
                       ) : "—"}
                     </dd>
                   </div>
+                  {incident.subContractor && (
+                    <div>
+                      <dt style={{ color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "4px" }}>Sub Contractor</dt>
+                      <dd style={{ fontWeight: 500, fontSize: "14px", color: "var(--text-main)" }}>{incident.subContractor}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt style={{ color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "4px" }}>Required Approval</dt>
                     <dd style={{ fontWeight: 500, fontSize: "14px", color: "var(--text-main)" }}>Site HSE Lead + Overall PM</dd>
@@ -4431,6 +4706,41 @@ export default function IMDetails() {
                   )}
                 </div>
               </dl>
+
+              {/* Location Floor Map Snapshot (matching exportable PDF) */}
+              {(incident.locationMapImage || huLocationMapImage) && (
+                <div style={{ marginTop: "20px", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "8px", overflow: "hidden", background: "var(--bg-card-subtle, #f8fafc)" }}>
+                  <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border-color, #cbd5e1)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#ffffff" }}>
+                    <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-main)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#16a34a", display: "inline-block" }}></span>
+                      Location Floor Map &bull; {incident.buildingName || huBuildingName || "Building"} {incident.floorLevel || huFloorLevel ? `(${incident.floorLevel || huFloorLevel})` : ""}
+                    </span>
+                    <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 600 }}>
+                      {[incident.buildingName, incident.floorLevel, incident.specificLocation].filter(Boolean).join(" - ") || "Incident Location Layout"}
+                    </span>
+                  </div>
+                  <div style={{ padding: "12px" }}>
+                    <a
+                      href={resolveLocationMapUrl(incident.locationMapImage || huLocationMapImage)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ display: "block", textDecoration: "none" }}
+                      title="Click to view full image in new tab"
+                    >
+                      <div style={{ background: "#ffffff", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", display: "flex", justifyContent: "center" }}>
+                        <img
+                          src={resolveLocationMapUrl(incident.locationMapImage || huLocationMapImage)}
+                          alt="Location Floor Map"
+                          style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                      </div>
+                    </a>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -4799,7 +5109,7 @@ export default function IMDetails() {
           </div>
         </div>
         <div className={`inc-tab-panel ${activeTab === "headsUp" ? "active" : ""}`}>
-          {isEditingHeadsUp && (!headsUpApproved || (isReopenedToStep1 && (isNneUser() || isAdminUser()) && !isContractorUser())) ? (
+          {isEditingHeadsUp && (!headsUpApproved || isReopenedToStep1) ? (
             /* ================= EDIT HEADS-UP NOTIFICATION FORM ================= */
             <div className="mod-card mb-4">
               <div className="mod-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
@@ -5005,6 +5315,18 @@ export default function IMDetails() {
                         Contractor locked to your company ({huContractor})
                       </span>
                     )}
+                  </div>
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">
+                      Sub Contractor <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 400 }}>(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="mod-form-input"
+                      placeholder="e.g. Subcontractor company name"
+                      value={huSubContractor}
+                      onChange={(e) => setHuSubContractor(e.target.value)}
+                    />
                   </div>
                   <div className="mod-form-group full-width" style={{ gridColumn: "1 / -1" }}>
                     {selectedPdf && (
@@ -5509,7 +5831,7 @@ export default function IMDetails() {
                       Reopen Incident
                     </button>
                   )}
-                  {(!headsUpApproved || (isReopenedToStep1 && (isNneUser() || isAdminUser()) && !isContractorUser())) && !isEditingHeadsUp && (
+                  {(!headsUpApproved || isReopenedToStep1) && !isEditingHeadsUp && !isObserverUser() && (
                     <button
                       type="button"
                       className="mod-btn-outline"
@@ -5595,7 +5917,45 @@ export default function IMDetails() {
                   <div className="mod-form-group"><label className="mod-form-label">Floor / Level</label><div className="readonly-box">{huFloorLevel || incident.floorLevel || "—"}</div></div>
                   <div className="mod-form-group"><label className="mod-form-label">Specific Location</label><div className="readonly-box">{huSpecificLocation || incident.specificLocation || "—"}</div></div>
                   <div className="mod-form-group"><label className="mod-form-label">Contractor(s) Involved</label><div className="readonly-box">{huContractor || incident.contractorsInvolved || "—"}</div></div>
+                  {(huSubContractor || incident.subContractor) && (
+                    <div className="mod-form-group"><label className="mod-form-label">Sub Contractor</label><div className="readonly-box">{huSubContractor || incident.subContractor}</div></div>
+                  )}
                 </div>
+
+                {/* Location Floor Map Snapshot (matching exportable PDF) */}
+                {(huLocationMapImage || incident.locationMapImage) && (
+                  <div style={{ marginTop: "16px", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", background: "var(--bg-card-subtle, #f8fafc)" }}>
+                    <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border-color, #cbd5e1)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#ffffff" }}>
+                      <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-main)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#16a34a", display: "inline-block" }}></span>
+                        Location Floor Map &bull; {huBuildingName || incident.buildingName || "Building"} {huFloorLevel || incident.floorLevel ? `(${huFloorLevel || incident.floorLevel})` : ""}
+                      </span>
+                      <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 600 }}>
+                        {huSpecificLocation || incident.specificLocation || "Incident Location Layout"}
+                      </span>
+                    </div>
+                    <div style={{ padding: "12px" }}>
+                      <a
+                        href={resolveLocationMapUrl(huLocationMapImage || incident.locationMapImage)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ display: "block", textDecoration: "none" }}
+                        title="Click to view full image in new tab"
+                      >
+                        <div style={{ background: "#ffffff", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", display: "flex", justifyContent: "center" }}>
+                          <img
+                            src={resolveLocationMapUrl(huLocationMapImage || incident.locationMapImage)}
+                            alt="Location Floor Map"
+                            style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
+                          />
+                        </div>
+                      </a>
+                    </div>
+                  </div>
+                )}
 
                 <hr style={{ margin: "20px 0", borderColor: "var(--border-color)", borderStyle: "dashed" }} />
 
@@ -5720,11 +6080,21 @@ export default function IMDetails() {
                   <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: "50%", background: "rgba(59, 130, 246, 0.1)", color: "#3b82f6", fontSize: "11px", fontWeight: 700 }}>
                     {(huCategories.some(c => c && c.toLowerCase().includes("environment")) || headsUpData?.isEnvironmental) ? "6" : "5"}
                   </span>
-                  Submitter Information
+                  Submitter Contact Details
                 </div>
-                <div className="mod-form-group">
-                  <label className="mod-form-label">Submitted By</label>
-                  <div className="readonly-box">{huSubmitterName || incident.reportedBy || "User"}</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">Submitted By</label>
+                    <div className="readonly-box">{huSubmitterName || incident.reportedBy || "User"}</div>
+                  </div>
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">Email Address</label>
+                    <div className="readonly-box">{headsUpData?.submittedByEmail || incident.reporterEmail || userContact.email || "—"}</div>
+                  </div>
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">Contact Number</label>
+                    <div className="readonly-box">{userContact.phone || "—"}</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -5809,7 +6179,7 @@ export default function IMDetails() {
             </div>
           )}
 
-          {!headsUpApproved && !isContractorUser() && (
+          {isHuPendingReview && !isContractorUser() && !isClosed && (
             <div className="mod-card mb-4" id="headsUp-review-section">
               <div className="mod-card-header"><span className="mod-card-title">Review: Heads-Up Notification</span></div>
               <div className="mod-card-body">
@@ -5912,6 +6282,10 @@ export default function IMDetails() {
                         });
                         showSuccess("Heads-Up Notification Approved!");
                         setHeadsUpApproved(true);
+                        try {
+                          const refreshed = await getIncidentById(id);
+                          setRawIncident(refreshed?.data || refreshed);
+                        } catch (e) { }
                         if (huNoFurtherInvestigation) {
                           navigate("/incident-management/list");
                         } else {
@@ -6068,7 +6442,7 @@ export default function IMDetails() {
                         Reopen Incident
                       </button>
                     )}
-                    {!isClosed && (!initialReportApproved || (isReopenedToStep2 && (isNneUser() || isAdminUser()) && !isContractorUser())) && !isEditingInitialReport && initialReportSubmitted && (
+                    {!isClosed && !isObserverUser() && (!initialReportApproved || isReopenedToStep2) && !isEditingInitialReport && initialReportSubmitted && (
                       <button
                         type="button"
                         className="mod-btn-outline"
@@ -6126,13 +6500,27 @@ export default function IMDetails() {
                   <div style={{ marginBottom: 16, padding: "12px 16px", borderRadius: 8, background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: 13, display: "flex", alignItems: "center", gap: 10 }}>
                     <span style={{ fontSize: 18 }}>⚠️</span>
                     <div>
-                      <strong>Initial Incident Report (Step 2) is currently REOPENED.</strong> Department and Admin users have permissions to edit this report, modify findings, update severity assessments, or adjust investigation waiver settings.
+                      <strong>Initial Incident Report (Step 2) is currently REOPENED.</strong> You can edit and update this report. Upon submission, the Department will review and sign off.
                     </div>
                   </div>
                 )}
-                <fieldset disabled={(!isEditingInitialReport && initialReportSubmitted) || (isReopenedToStep2 && isContractorUser())} style={{ border: "none", padding: 0, margin: 0, opacity: (!isEditingInitialReport && initialReportSubmitted) ? 0.95 : 1 }}>
-                  {/* A. Heads-Up Summary */}
-                  <div className="fsec"><div className="fsec-title">A. Heads-Up Summary</div>
+                <fieldset disabled={!isEditingInitialReport && initialReportSubmitted} style={{ border: "none", padding: 0, margin: 0, opacity: (!isEditingInitialReport && initialReportSubmitted) ? 0.95 : 1 }}>
+                  {/* A. Heads-Up Summary & Incident Title */}
+                  <div className="fsec" id="initial-report-incident-section"><div className="fsec-title">A. Incident Details & Heads-Up Summary</div>
+                    <div className="mod-form-group" style={{ marginBottom: "14px" }}>
+                      <label className="mod-form-label">Incident Title <span style={{ color: "#DC2626" }}>*</span></label>
+                      <input
+                        type="text"
+                        className="mod-form-input"
+                        placeholder="Enter incident title..."
+                        value={irTitle}
+                        onChange={(e) => {
+                          setIrTitle(e.target.value);
+                          if (irErrors.irTitle) setIrErrors(prev => ({ ...prev, irTitle: null }));
+                        }}
+                      />
+                      {irErrors.irTitle && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{irErrors.irTitle}</span>}
+                    </div>
                     <div className="readonly-box">
                       <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                         <b>Incident Category:</b> {huCategories[0] || rawIncident?.headsUp?.categories?.[0] || rawIncident?.headsUp?.category || (initialReportSubmitted ? "—" : (incident.categories?.[0] || incident.category || "—"))}
@@ -6241,7 +6629,7 @@ export default function IMDetails() {
                         onChange={(cat) => handleIrCategoryToggle(cat)}
                         placeholder="Select Incident Category..."
                         hasError={Boolean(irErrors.irCategories)}
-                        disabled={(!isEditingInitialReport && initialReportSubmitted) || (isReopenedToStep2 && isContractorUser())}
+                        disabled={!isEditingInitialReport && initialReportSubmitted}
                         id="ir-incident-category-dropdown"
                       />
                     </div>
@@ -6258,7 +6646,7 @@ export default function IMDetails() {
                       const irSevConfig = getCategorySeverityConfig(currentIrCat, irActualSeverity);
                       const effActual = irSevConfig.isActualFixed ? irSevConfig.actualValue : (irActualSeverity === "N/A" ? "" : irActualSeverity);
                       const effPotential = irSevConfig.isPotentialFixed ? "N/A" : (irPotentialSeverity === "N/A" ? "" : irPotentialSeverity);
-                      const isDisabled = (!isEditingInitialReport && initialReportSubmitted) || (isReopenedToStep2 && isContractorUser());
+                      const isDisabled = !isEditingInitialReport && initialReportSubmitted;
 
                       return (
                         <>
@@ -7082,11 +7470,25 @@ export default function IMDetails() {
                     </div>
                   ) : initialReportSubmitted ? (
                     <div className="fsec">
-                      <div className="fsec-title">M. Submitter Information</div>
-                      <div className="mod-form-group">
-                        <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Submitted By</label>
-                        <div className="readonly-box">
-                          {irSubmittedBy || incident.reporterName || incident.reportedBy || "User"}
+                      <div className="fsec-title">M. Submitter Contact Details</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+                        <div className="mod-form-group">
+                          <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Submitted By</label>
+                          <div className="readonly-box">
+                            {irSubmittedBy || incident.reporterName || incident.reportedBy || "User"}
+                          </div>
+                        </div>
+                        <div className="mod-form-group">
+                          <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Email Address</label>
+                          <div className="readonly-box">
+                            {initialReportData?.submittedByEmail || incident.reporterEmail || userContact.email || "—"}
+                          </div>
+                        </div>
+                        <div className="mod-form-group">
+                          <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Contact Number</label>
+                          <div className="readonly-box">
+                            {userContact.phone || "—"}
+                          </div>
                         </div>
                       </div>
 
@@ -7099,18 +7501,40 @@ export default function IMDetails() {
                     </div>
                   ) : (
                     <div className="fsec">
-                      <div className="fsec-title">M. Report Submitter</div>
-                      <div className="mod-form-group">
-                        <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Submitted By (Name) <span style={{ color: "#DC2626" }}>*</span></label>
-                        <input
-                          type="text"
-                          className="mod-form-input"
-                          placeholder="Type your full name..."
-                          value={irSubmittedBy}
-                          onChange={e => setIrSubmittedBy(e.target.value)}
-                          readOnly
-                          style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.8 }}
-                        />
+                      <div className="fsec-title">M. Report Submitter & Contact Details</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+                        <div className="mod-form-group">
+                          <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Submitted By (Name) <span style={{ color: "#DC2626" }}>*</span></label>
+                          <input
+                            type="text"
+                            className="mod-form-input"
+                            placeholder="Type your full name..."
+                            value={irSubmittedBy || userContact.name}
+                            onChange={e => setIrSubmittedBy(e.target.value)}
+                            readOnly
+                            style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                          />
+                        </div>
+                        <div className="mod-form-group">
+                          <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Email Address</label>
+                          <input
+                            type="text"
+                            className="mod-form-input"
+                            value={userContact.email || "—"}
+                            readOnly
+                            style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                          />
+                        </div>
+                        <div className="mod-form-group">
+                          <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Contact Number</label>
+                          <input
+                            type="text"
+                            className="mod-form-input"
+                            value={userContact.phone || "—"}
+                            readOnly
+                            style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                          />
+                        </div>
                       </div>
                     </div>
                   )}
@@ -7180,7 +7604,7 @@ export default function IMDetails() {
                       );
                     })()}
 
-                    {(!initialReportSubmitted || isEditingInitialReport) && !isClosed && !(isReopenedToStep2 && isContractorUser()) && (
+                    {(!initialReportSubmitted || isEditingInitialReport) && !isClosed && (
                       <div style={{ display: "flex", gap: "12px", marginTop: "16px" }}>
                         <button className="mod-btn-primary im-btn-primary" disabled={!headsUpApproved} title={!headsUpApproved ? "Stage 1 Heads-Up Notification must be approved first" : ""} onClick={async () => {
                           try {
@@ -7216,6 +7640,7 @@ export default function IMDetails() {
                               if (!irEnvSystemEntered || irEnvSystemEntered.length === 0) newErrors.irEnvSystemEntered = "Please specify entry system";
                             }
 
+                            if (!irTitle?.trim()) newErrors.irTitle = "Incident Title is required";
                             if (!irDescription?.trim()) newErrors.irDescription = "Incident description is required";
                             if (!irInitialRootCause?.trim()) newErrors.irInitialRootCause = "Initial root cause is required";
                             if (!irCategories || irCategories.length === 0) newErrors.irCategories = "Incident category is required";
@@ -7257,7 +7682,10 @@ export default function IMDetails() {
 
                             if (Object.keys(newErrors).length > 0) {
                               setIrErrors(newErrors);
-                              if (newErrors.irLateReason) {
+                              if (newErrors.irTitle) {
+                                showError(newErrors.irTitle);
+                                document.getElementById("initial-report-incident-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                              } else if (newErrors.irLateReason) {
                                 showError(newErrors.irLateReason);
                               } else if (newErrors.irActualSeverity) {
                                 showError(newErrors.irActualSeverity);
@@ -7315,6 +7743,11 @@ export default function IMDetails() {
                             });
                             if (existingPhotos.length > 0) {
                               formData.append("existingPhotos", JSON.stringify(existingPhotos));
+                            }
+
+                            // 1. Title
+                            if (irTitle?.trim()) {
+                              formData.append("title", irTitle.trim());
                             }
 
                             // 2. Severities & Flags (omit N/A severities: Actual=N/A for Near Miss, Potential=N/A for Fatality)
@@ -7443,7 +7876,7 @@ export default function IMDetails() {
                 </fieldset>
 
                 {/* Review & Sign-Off Section if submitted and pending approval */}
-                {initialReportSubmitted && !initialReportApproved && !isClosed && !isContractorUser() && (
+                {initialReportSubmitted && isIrPendingReview && !isClosed && !isContractorUser() && (
                   <div className="mod-card mb-4" id="initialReport-review-section" style={{ marginTop: 24, borderTop: "3px solid var(--accent-primary, #3b82f6)" }}>
                     <div className="mod-card-header"><span className="mod-card-title">Review & Sign-Off: Initial Incident Report</span></div>
                     <div className="mod-card-body">
@@ -7546,6 +7979,10 @@ export default function IMDetails() {
                               });
                               showSuccess("Initial Report Approved!");
                               setInitialReportApproved(true);
+                              try {
+                                const refreshed = await getIncidentById(id);
+                                setRawIncident(refreshed?.data || refreshed);
+                              } catch (e) { }
                               if (irNoFurtherInvestigation || huNoFurtherInvestigation || incident.noFurtherInvestigation) {
                                 navigate("/incident-management/list");
                               } else {
@@ -7712,7 +8149,7 @@ export default function IMDetails() {
                     </button>
                     {!isClosed && !isObserverUser() && !isEditingInvestigation && (investigationSubmitted || isCurrentlyReopened) && (
                       isCurrentlyReopened
-                        ? ((isNneUser() || isAdminUser()) && !isContractorUser())
+                        ? true
                         : (!investigationApproved || isNneUser() || isAdminUser())
                     ) && (
                         <button
@@ -7772,11 +8209,30 @@ export default function IMDetails() {
                   <div style={{ marginBottom: 16, padding: "12px 16px", borderRadius: 8, background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: 13, display: "flex", alignItems: "center", gap: 10 }}>
                     <span style={{ fontSize: 18 }}>ℹ️</span>
                     <div>
-                      <strong>Incident Reopened:</strong> This incident was reopened by the Department. Editing access for Step 3 (Investigation Report) is restricted to Department and Admin users only. This form is in read-only mode for Contractors.
+                      <strong>Incident Reopened:</strong> This incident was reopened by the Department. You can edit and update this report. Upon submission, the Department will review and approve the updates.
                     </div>
                   </div>
                 )}
-                <fieldset disabled={(!isEditingInvestigation && investigationSubmitted) || (isCurrentlyReopened && isContractorUser())} style={{ border: "none", padding: 0, margin: 0, opacity: ((!isEditingInvestigation && investigationSubmitted) || (isCurrentlyReopened && isContractorUser())) ? 0.95 : 1 }}>
+                <fieldset disabled={!isEditingInvestigation && investigationSubmitted} style={{ border: "none", padding: 0, margin: 0, opacity: (!isEditingInvestigation && investigationSubmitted) ? 0.95 : 1 }}>
+
+                  {/* Incident Details & Title */}
+                  <div className="fsec" id="investigation-incident-section">
+                    <div className="fsec-title">Incident Details</div>
+                    <div className="mod-form-group" style={{ marginBottom: "14px" }}>
+                      <label className="mod-form-label">Incident Title <span style={{ color: "#DC2626" }}>*</span></label>
+                      <input
+                        type="text"
+                        className="mod-form-input"
+                        placeholder="Enter incident title..."
+                        value={invTitle}
+                        onChange={(e) => {
+                          setInvTitle(e.target.value);
+                          if (invErrors.invTitle) setInvErrors(prev => ({ ...prev, invTitle: null }));
+                        }}
+                      />
+                      {invErrors.invTitle && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{invErrors.invTitle}</span>}
+                    </div>
+                  </div>
 
                   {/* 1. Investigation Team */}
                   <div className="fsec" id="investigation-team-section"><div className="fsec-title" style={{ justifyContent: "space-between", display: "flex" }}>
@@ -9271,7 +9727,7 @@ export default function IMDetails() {
                       </div>
                     ) : investigationSubmitted ? (
                       <div style={{ border: "1px dashed var(--border-color)", borderRadius: 8, padding: "16px", background: "var(--bg-dark)", width: "100%" }}>
-                        <div className="grid-2" style={{ rowGap: 12 }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
                           <div className="mod-form-group">
                             <label className="mod-form-label">Investigator Name</label>
                             <div className="readonly-box">{invInvName || "Investigator"}</div>
@@ -9279,6 +9735,14 @@ export default function IMDetails() {
                           <div className="mod-form-group">
                             <label className="mod-form-label">Role</label>
                             <div className="readonly-box">{invInvRole || "—"}</div>
+                          </div>
+                          <div className="mod-form-group">
+                            <label className="mod-form-label">Email Address</label>
+                            <div className="readonly-box">{investigationData?.submittedByEmail || userContact.email || "—"}</div>
+                          </div>
+                          <div className="mod-form-group">
+                            <label className="mod-form-label">Contact Number</label>
+                            <div className="readonly-box">{userContact.phone || "—"}</div>
                           </div>
                           <div className="mod-form-group">
                             <label className="mod-form-label">Date</label>
@@ -9294,19 +9758,22 @@ export default function IMDetails() {
                       </div>
                     ) : (
                       <div style={{ border: "1px dashed var(--border-color)", borderRadius: 8, padding: "16px", background: "var(--bg-dark)", width: "100%" }}>
-                        {/* <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 12 }}>Site HSE Investigator</div> */}
-                        <div className="mod-form-group" style={{ marginBottom: 12 }}><label className="mod-form-label">Name</label><input className="mod-form-input" value={invInvName} onChange={e => setInvInvName(e.target.value)} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.8 }} /></div>
-                        <div className="mod-form-group" style={{ marginBottom: 12 }}><label className="mod-form-label">Role</label><input className="mod-form-input" value={invInvRole} onChange={e => setInvInvRole(e.target.value)} /></div>
-                        <div className="mod-form-group" style={{ marginBottom: 12 }}>
-                          <label className="mod-form-label">Date</label>
-                          <input
-                            type="date"
-                            className="mod-form-input"
-                            value={invInvDate || getDenmarkDateString()}
-                            readOnly
-                            disabled
-                            style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.8 }}
-                          />
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
+                          <div className="mod-form-group"><label className="mod-form-label">Investigator Name</label><input className="mod-form-input" value={invInvName} onChange={e => setInvInvName(e.target.value)} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
+                          <div className="mod-form-group"><label className="mod-form-label">Role</label><input className="mod-form-input" value={invInvRole} onChange={e => setInvInvRole(e.target.value)} /></div>
+                          <div className="mod-form-group"><label className="mod-form-label">Email Address</label><input className="mod-form-input" value={userContact.email || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
+                          <div className="mod-form-group"><label className="mod-form-label">Contact Number</label><input className="mod-form-input" value={userContact.phone || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
+                          <div className="mod-form-group">
+                            <label className="mod-form-label">Date</label>
+                            <input
+                              type="date"
+                              className="mod-form-input"
+                              value={invInvDate || getDenmarkDateString()}
+                              readOnly
+                              disabled
+                              style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                            />
+                          </div>
                         </div>
                         <div className="markok" onClick={() => setInvInvMarkedOk(!invInvMarkedOk)} style={{ borderColor: invInvMarkedOk ? "var(--color-safe)" : "var(--border-color)", opacity: invInvMarkedOk ? 1 : 0.7, marginTop: 16 }}>
                           <input type="checkbox" checked={invInvMarkedOk} onChange={() => { }} />
@@ -9375,7 +9842,7 @@ export default function IMDetails() {
                       );
                     })()}
 
-                    {(!investigationSubmitted || isEditingInvestigation) && !isClosed && !(isCurrentlyReopened && isContractorUser()) && (
+                    {(!investigationSubmitted || isEditingInvestigation) && !isClosed && (
                       <div style={{ display: "flex", gap: "12px", marginTop: "16px" }}>
                         <button className="mod-btn-primary im-btn-primary" onClick={async () => {
                           let hasError = false;
@@ -9450,6 +9917,11 @@ export default function IMDetails() {
                             });
                           }
 
+                          if (!invTitle || !invTitle.trim()) {
+                            newErrors.invTitle = "Incident Title is required.";
+                            hasError = true;
+                          }
+
                           if (!invMissingExplain || !invMissingExplain.trim()) {
                             newErrors.missingExplain = "Explanation for missing attachments is required.";
                             hasError = true;
@@ -9457,7 +9929,9 @@ export default function IMDetails() {
 
                           if (hasError) {
                             setInvErrors(newErrors);
-                            if (newErrors.invLateReason) {
+                            if (newErrors.invTitle) {
+                              showError(newErrors.invTitle);
+                            } else if (newErrors.invLateReason) {
                               showError(newErrors.invLateReason);
                             } else if (newErrors.invEditReason) {
                               showError(newErrors.invEditReason);
@@ -9470,7 +9944,9 @@ export default function IMDetails() {
                             } else {
                               showError("Please complete all mandatory fields, including the investigation team and explanation for missing attachments.");
                             }
-                            if (newErrors.invEditReason || newErrors.invEditorName) {
+                            if (newErrors.invTitle) {
+                              document.getElementById("investigation-incident-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                            } else if (newErrors.invEditReason || newErrors.invEditorName) {
                               document.getElementById("investigation-editor-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
                             } else if (newErrors.fiveWhys || Object.keys(newErrors).some(k => k.startsWith("why_"))) {
                               document.getElementById("investigation-five-whys-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -9546,6 +10022,7 @@ export default function IMDetails() {
                                 missingExplanation: invMissingExplain
                               },
                               easyCode: invEasyCode || irEasyCode || "",
+                              ...(invTitle?.trim() ? { title: invTitle.trim() } : {}),
                               ...((isEditingInvestigation && investigationSubmitted) ? {
                                 editedBy: invEditorName || getLoggedInUser(),
                                 editorRole: invEditorRole || "HSE Investigator / Editor",
@@ -9609,7 +10086,7 @@ export default function IMDetails() {
                 </fieldset>
 
                 {/* Review & Sign-Off Section if submitted and pending approval */}
-                {investigationSubmitted && !investigationApproved && !isClosed && !isContractorUser() && (
+                {investigationSubmitted && isInvPendingReview && !isClosed && !isContractorUser() && (
                   <div className="mod-card mb-4" id="investigation-review-section" style={{ marginTop: 24, borderTop: "3px solid var(--accent-primary, #3b82f6)" }}>
                     <div className="mod-card-header">
                       <span className="mod-card-title">Review & Sign-Off: Investigation Report</span>
@@ -10019,6 +10496,18 @@ export default function IMDetails() {
                     style={{ background: "var(--color-risk)", padding: "6px 16px", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}
                     onClick={async () => {
                       try {
+                        if (isReopenedToStep1 && !isHuReapproved) {
+                          showError("Cannot close incident: Reopened Heads-Up Notification must be reviewed and approved by Department first.");
+                          return;
+                        }
+                        if (isReopenedToStep2 && !isIrReapproved) {
+                          showError("Cannot close incident: Reopened Initial Incident Report must be reviewed and approved by Department first.");
+                          return;
+                        }
+                        if (isReopenedToStep3 && !isInvReapproved) {
+                          showError("Cannot close incident: Reopened Incident Investigation Report must be reviewed and signed off by Department first.");
+                          return;
+                        }
                         const cats = (irCategories.length > 0 ? irCategories : (incident?.categories || [])).map(c => String(c).toLowerCase());
                         const isLostTime = isTreatmentLostTime(irTreatmentProvided) || cats.some(c => c.includes("lost time"));
                         const hasEasy = Boolean((invEasyCode && invEasyCode.trim()) || (irEasyCode && irEasyCode.trim()) || (incident?.investigation?.easyCode && incident.investigation.easyCode.trim()) || (incident?.initialReport?.easyCode && incident.initialReport.easyCode.trim()));

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import SafetyIssueModal from "../../../components/common/SafetyIssueModal/SafetyIssueModal";
+import SafetyIssueModal, { getFileAttachmentInfo } from "../../../components/common/SafetyIssueModal/SafetyIssueModal";
 import FloorDrawing from "../../../pages/Request/FloorDrawing/FloorDrawing";
 import { FLOOR_PDFS } from "../../../data/pdfMapping";
 import { ZONE_MAPPING } from "../../../data/zones";
@@ -67,6 +67,8 @@ export default function SICreate() {
   const [participants, setParticipants] = useState([]);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [participantSearch, setParticipantSearch] = useState("");
+  const [participantMode, setParticipantMode] = useState("list"); // "list" | "manual"
+  const [manualParticipantInput, setManualParticipantInput] = useState("");
   const participantsRef = useRef(null);
 
   const [buildingsList, setBuildingsList] = useState([]);
@@ -135,6 +137,20 @@ export default function SICreate() {
   const removeParticipant = (e, person) => {
     e.stopPropagation();
     setParticipants(participants.filter(p => p !== person));
+  };
+
+  const handleAddManualParticipant = (customText) => {
+    const textToProcess = typeof customText === 'string' ? customText : manualParticipantInput;
+    if (!textToProcess || !textToProcess.trim()) return;
+    const rawNames = textToProcess.split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
+    const updated = [...participants];
+    rawNames.forEach(name => {
+      if (!updated.includes(name)) {
+        updated.push(name);
+      }
+    });
+    setParticipants(updated);
+    setManualParticipantInput("");
   };
 
   useEffect(() => {
@@ -427,7 +443,7 @@ export default function SICreate() {
     if (itemIdx === undefined || itemIdx === null) return;
     const obsNum = createdObs?.observationNumber || (createdObs?.id ? `SO${createdObs.id}` : 'SO');
     const isPositive = safetyIssueModalData?.color === 'green' || createdObs?.observationType === 'POSITIVE';
-    const subcatText = createdObs?.subcategory || createdObs?.subject || (isPositive ? 'Good Practice' : 'Safety Observation');
+    const subcatText = isPositive ? (createdObs?.subject || 'Good Practice') : (createdObs?.subcategory || createdObs?.subject || 'Safety Observation');
     const issueTag = {
       id: obsNum,
       type: isPositive ? 'green' : (safetyIssueModalData?.color === 'red' ? 'red' : 'orange'),
@@ -454,6 +470,14 @@ export default function SICreate() {
   const handleSave = async () => {
     if (!building) {
       alert("Please select a Location/Building.");
+      return;
+    }
+    if (!level) {
+      alert("Please select a Floor/Level.");
+      return;
+    }
+    if (!specificLocation || !specificLocation.trim()) {
+      alert("Please select at least one room from the floor drawing.");
       return;
     }
 
@@ -494,6 +518,16 @@ export default function SICreate() {
       const targetStatus = hasSO ? 'IN_PROGRESS' : 'CLOSED';
       const targetIsCompleted = !hasSO;
 
+      let finalParticipants = [...participants];
+      if (manualParticipantInput && manualParticipantInput.trim()) {
+        const extra = manualParticipantInput.split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
+        extra.forEach(name => {
+          if (!finalParticipants.includes(name)) {
+            finalParticipants.push(name);
+          }
+        });
+      }
+
       const payload = {
         projectName: (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').toLowerCase().includes('north') ? 'M3NORTH' : (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').toLowerCase().includes('infra') ? 'M3INFRASTRUCTURE' : 'M3SOUTH',
         projectNo: '063205-010',
@@ -505,7 +539,8 @@ export default function SICreate() {
         selectedZones,
         inspectionDate,
         performedBy: performedBy.length > 0 ? performedBy : [loggedInUserName],
-        participants,
+        participants: finalParticipants,
+        participantsInvolved: finalParticipants,
         status: targetStatus,
         isCompleted: targetIsCompleted,
         createdByUserId: currentUser?.id,
@@ -590,7 +625,7 @@ export default function SICreate() {
 
           {/* Floor/Level */}
           <div className="si-form-group">
-            <label className="si-form-label">Floor/Level</label>
+            <label className="si-form-label">Floor/Level <span className="si-req">*</span></label>
             <div className="si-input-wrap">
               <select
                 className="si-form-select"
@@ -627,7 +662,7 @@ export default function SICreate() {
                 />
               </div>
             )}
-            <label className="si-form-label">Specific location / Rooms (Auto-filled from drawing)</label>
+            <label className="si-form-label">Specific location / Rooms (Auto-filled from drawing) <span className="si-req">*</span></label>
             <div className="si-input-wrap">
               <input className="si-form-input" type="text" value={specificLocation} readOnly style={{ backgroundColor: "rgba(0,0,0,0.02)", cursor: "not-allowed" }} />
             </div>
@@ -666,69 +701,212 @@ export default function SICreate() {
             </div>
           </div>
 
-          {/* Participants (Multi-Select) */}
-          <div className="si-form-group">
-            <label className="si-form-label">Participants <span className="si-req">*</span></label>
-            <div className="si-multiselect-wrap" ref={participantsRef}>
-              <div
-                className={`si-multiselect-trigger ${isParticipantsOpen ? 'active' : ''}`}
-                onClick={() => setIsParticipantsOpen(!isParticipantsOpen)}
-              >
-                {participants.length === 0 ? (
-                  <span className="si-multiselect-placeholder">Choose participants...</span>
-                ) : (
-                  <div className="si-multiselect-pills">
+          {/* Participants Involved (List Select & Manual Option) */}
+          <div className="si-form-group" style={{ gridColumn: "1 / -1" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, flexWrap: "wrap", gap: 8 }}>
+              <label className="si-form-label" style={{ margin: 0 }}>
+                Participants Involved <span className="si-req">*</span>
+              </label>
+              <div style={{ display: "inline-flex", background: "var(--bg-body, #f1f5f9)", borderRadius: 6, padding: 2, border: "1px solid var(--border-color, #e2e8f0)" }}>
+                <button
+                  type="button"
+                  style={{
+                    border: "none",
+                    background: participantMode === "list" ? "var(--bg-card, #ffffff)" : "transparent",
+                    color: participantMode === "list" ? "var(--nne-brand-blue, #131E40)" : "var(--text-muted, #64748b)",
+                    fontWeight: participantMode === "list" ? 700 : 500,
+                    fontSize: 12,
+                    padding: "4px 10px",
+                    borderRadius: 4,
+                    cursor: "pointer",
+                    boxShadow: participantMode === "list" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4
+                  }}
+                  onClick={() => setParticipantMode("list")}
+                >
+                  <i className="ti ti-list" style={{ fontSize: 13 }}></i> Select from List
+                </button>
+                <button
+                  type="button"
+                  style={{
+                    border: "none",
+                    background: participantMode === "manual" ? "var(--bg-card, #ffffff)" : "transparent",
+                    color: participantMode === "manual" ? "var(--nne-brand-blue, #131E40)" : "var(--text-muted, #64748b)",
+                    fontWeight: participantMode === "manual" ? 700 : 500,
+                    fontSize: 12,
+                    padding: "4px 10px",
+                    borderRadius: 4,
+                    cursor: "pointer",
+                    boxShadow: participantMode === "manual" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4
+                  }}
+                  onClick={() => setParticipantMode("manual")}
+                >
+                  <i className="ti ti-edit" style={{ fontSize: 13 }}></i> Manual Entry
+                </button>
+              </div>
+            </div>
+
+            {/* List Selection Mode */}
+            {participantMode === "list" && (
+              <div className="si-multiselect-wrap" ref={participantsRef}>
+                <div
+                  className={`si-multiselect-trigger ${isParticipantsOpen ? 'active' : ''}`}
+                  onClick={() => setIsParticipantsOpen(!isParticipantsOpen)}
+                >
+                  {participants.length === 0 ? (
+                    <span className="si-multiselect-placeholder">Choose participants from list...</span>
+                  ) : (
+                    <div className="si-multiselect-pills">
+                      {participants.map((person, i) => (
+                        <span key={i} className="si-pill">
+                          {person}
+                          <span className="si-pill-remove" onClick={(e) => removeParticipant(e, person)}>&times;</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <i className={`ti ti-chevron-${isParticipantsOpen ? 'up' : 'down'}`} style={{ color: 'var(--text-muted, #64748b)', fontSize: '14px', flexShrink: 0 }}></i>
+                </div>
+
+                {isParticipantsOpen && (
+                  <div className="si-multiselect-dropdown">
+                    <div className="si-multiselect-search" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <input
+                        type="text"
+                        placeholder="Search or type custom participant name..."
+                        value={participantSearch}
+                        onChange={(e) => setParticipantSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (participantSearch.trim()) {
+                              handleAddManualParticipant(participantSearch.trim());
+                              setParticipantSearch("");
+                            }
+                          }
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                        autoFocus
+                      />
+                      {participantSearch.trim() && (
+                        <button
+                          type="button"
+                          className="mod-btn-primary"
+                          style={{ padding: "4px 10px", fontSize: 11, whiteSpace: "nowrap", flexShrink: 0 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleAddManualParticipant(participantSearch.trim());
+                            setParticipantSearch("");
+                          }}
+                        >
+                          + Add
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Quick Add Option when search text is entered */}
+                    {participantSearch.trim() && !formattedParticipantsList.includes(participantSearch.trim()) && (
+                      <div
+                        className="si-multiselect-option"
+                        style={{ background: "rgba(37, 99, 235, 0.08)", color: "#1d4ed8", fontWeight: 600, borderBottom: "1px dashed #cbd5e1" }}
+                        onClick={() => {
+                          handleAddManualParticipant(participantSearch.trim());
+                          setParticipantSearch("");
+                        }}
+                      >
+                        <i className="ti ti-plus" style={{ marginRight: 6 }}></i>
+                        <span>Add "<strong>{participantSearch.trim()}</strong>" as manual participant</span>
+                      </div>
+                    )}
+
+                    <div className="si-multiselect-options">
+                      {filteredParticipants.length === 0 ? (
+                        <div style={{ padding: '12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+                          No matching participants found. Press Enter or click "+ Add" above to add as manual participant.
+                        </div>
+                      ) : (
+                        filteredParticipants.map((person, i) => {
+                          const isSelected = participants.includes(person);
+                          return (
+                            <div
+                              key={i}
+                              className={`si-multiselect-option ${isSelected ? 'selected' : ''}`}
+                              onClick={() => toggleParticipant(person)}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => { }}
+                              />
+                              <span>{person}</span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Manual Entry Mode */}
+            {participantMode === "manual" && (
+              <div style={{ border: "1px solid var(--border-color, #cbd5e1)", borderRadius: 8, padding: "10px 12px", background: "var(--bg-card, #ffffff)" }}>
+                {participants.length > 0 && (
+                  <div className="si-multiselect-pills" style={{ marginBottom: 10, display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {participants.map((person, i) => (
-                      <span key={i} className="si-pill">
-                        {person}
-                        <span className="si-pill-remove" onClick={(e) => removeParticipant(e, person)}>&times;</span>
+                      <span key={i} className="si-pill" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <i className="ti ti-user" style={{ fontSize: 12, color: "var(--text-muted, #64748b)" }}></i>
+                        <span>{person}</span>
+                        <span className="si-pill-remove" onClick={(e) => removeParticipant(e, person)} title="Remove">&times;</span>
                       </span>
                     ))}
                   </div>
                 )}
-                <i className={`ti ti-chevron-${isParticipantsOpen ? 'up' : 'down'}`} style={{ color: 'var(--text-muted, #64748b)', fontSize: '14px', flexShrink: 0 }}></i>
-              </div>
 
-              {isParticipantsOpen && (
-                <div className="si-multiselect-dropdown">
-                  <div className="si-multiselect-search">
-                    <input
-                      type="text"
-                      placeholder="Search participant name, department..."
-                      value={participantSearch}
-                      onChange={(e) => setParticipantSearch(e.target.value)}
-                      onClick={(e) => e.stopPropagation()}
-                      autoFocus
-                    />
-                  </div>
-                  <div className="si-multiselect-options">
-                    {filteredParticipants.length === 0 ? (
-                      <div style={{ padding: '12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
-                        No participants found
-                      </div>
-                    ) : (
-                      filteredParticipants.map((person, i) => {
-                        const isSelected = participants.includes(person);
-                        return (
-                          <div
-                            key={i}
-                            className={`si-multiselect-option ${isSelected ? 'selected' : ''}`}
-                            onClick={() => toggleParticipant(person)}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => { }}
-                            />
-                            <span>{person}</span>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input
+                    type="text"
+                    className="si-form-input"
+                    style={{ flex: 1 }}
+                    placeholder="Enter participant name, company, or role (e.g. John Doe - Subcontractor, Jane Smith - Inspector)..."
+                    value={manualParticipantInput}
+                    onChange={(e) => setManualParticipantInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ',') {
+                        e.preventDefault();
+                        handleAddManualParticipant();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mod-btn-primary"
+                    style={{ padding: "8px 16px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}
+                    onClick={() => handleAddManualParticipant()}
+                  >
+                    <i className="ti ti-plus"></i> Add
+                  </button>
                 </div>
-              )}
-            </div>
+                <div style={{ fontSize: 11, color: "var(--text-muted, #64748b)", marginTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span>Tip: Separate multiple names with commas or press <b>Enter</b> to add.</span>
+                  {participants.length > 0 && (
+                    <button
+                      type="button"
+                      style={{ border: "none", background: "none", color: "#ef4444", fontSize: 11, cursor: "pointer", textDecoration: "underline", padding: 0 }}
+                      onClick={() => setParticipants([])}
+                    >
+                      Clear all ({participants.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1040,12 +1218,14 @@ export default function SICreate() {
                   <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "12px", padding: "10px", backgroundColor: "#f8fafc", borderRadius: "6px", border: "1px dashed #cbd5e1" }}>
                     {itemPhotos[idx].map((photoObj, pIdx) => {
                       const urlToRender = typeof photoObj === 'string' ? photoObj : (photoObj.previewUrl || photoObj.serverUrl);
-                      const isPdf = urlToRender.toLowerCase().endsWith('.pdf') || (photoObj.file && photoObj.file.type === 'application/pdf');
+                      const fileObj = photoObj.file || urlToRender;
+                      const docInfo = getFileAttachmentInfo(fileObj);
+                      const showAsDoc = docInfo.isDoc;
 
                       const getFullImageUrl = (u) => {
                         if (!u) return '';
                         if (u.startsWith('http://') || u.startsWith('https://') || u.startsWith('blob:') || u.startsWith('data:')) return u;
-                        const base = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://api.beam.safesiteworks.com/m3south').replace(/\/+$/, '');
+                        const base = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
                         const filename = u.split('/').pop()?.split('\\').pop()?.split('?')[0] || u;
                         return `${base}/safety-inspections/photo-preview?file=${encodeURIComponent(filename)}`;
                       };
@@ -1053,10 +1233,15 @@ export default function SICreate() {
                       const fullUrl = getFullImageUrl(urlToRender);
 
                       return (
-                        <div key={pIdx} style={{ position: "relative", width: "64px", height: "64px", borderRadius: "6px", overflow: "hidden", border: "1px solid #e2e8f0", backgroundColor: "#fff" }}>
-                          {isPdf ? (
-                            <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#f1f5f9" }}>
-                              <i className="ti ti-file-text" style={{ fontSize: "28px", color: "#64748b" }}></i>
+                        <div key={pIdx} style={{ position: "relative", width: "64px", height: "64px", borderRadius: "6px", overflow: "hidden", border: "1px solid #e2e8f0", backgroundColor: showAsDoc ? (docInfo.bg || "#f8fafc") : "#fff", display: "flex", alignItems: "center", justifyContent: "center" }} title={docInfo.name}>
+                          {showAsDoc ? (
+                            <div style={{ textAlign: "center", width: "100%", padding: 2 }}>
+                              <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 4px", borderRadius: 3, background: docInfo.color || "#ef4444", color: "#fff", display: "inline-block" }}>
+                                {docInfo.type}
+                              </span>
+                              <div style={{ fontSize: 8, color: "#334155", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
+                                {docInfo.name}
+                              </div>
                             </div>
                           ) : (
                             <img
@@ -1111,7 +1296,7 @@ export default function SICreate() {
         </div>
       </div>
 
-      <input type="file" ref={fileInputRef} onChange={handleFileChange} multiple accept="image/*,.pdf" style={{ display: 'none' }} />
+      <input type="file" ref={fileInputRef} onChange={handleFileChange} multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv" style={{ display: 'none' }} />
 
       <SafetyIssueModal
         open={!!safetyIssueModalData}
@@ -1122,6 +1307,7 @@ export default function SICreate() {
         disablePositive={Boolean(safetyIssueModalData?.disablePositive || safetyIssueModalData?.color === 'red' || safetyIssueModalData?.color === 'yellow' || safetyIssueModalData?.color === 'orange')}
         disableNeedsAttention={Boolean(safetyIssueModalData?.disableNeedsAttention || safetyIssueModalData?.color === 'green')}
         initialLocation={{ building, level, specificLocation, selectedRooms, selectedZone }}
+        projectName="M3SOUTH"
         onObservationCreated={handleObservationCreated}
         onClose={() => setSafetyIssueModalData(null)}
       />

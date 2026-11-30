@@ -4,6 +4,7 @@ import { safetyInspectionService } from "../../../services/safetyInspectionServi
 import { observationService } from "../../../services/observationService";
 import { getBuildings, getFloors, getRooms } from "../../../services/authService";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 import "./SIDashboard.css"; // Reusing dashboard CSS
 
 export default function SIList() {
@@ -11,17 +12,20 @@ export default function SIList() {
   const [inspections, setInspections] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
+  const [limit, setLimit] = useState(50);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
 
   const [filter, setFilter] = useState({
     q: '',
+    no: '',
     contractor: '',
-    status: '',
-    building: '',
-    floor: '',
-    room: ''
+    status: [],
+    building: [],
+    floor: [],
+    room: [],
+    inspector: '',
+    date: ''
   });
   const [deleteModalId, setDeleteModalId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -70,39 +74,42 @@ export default function SIList() {
     loadSelectors();
   }, []);
 
-  // Cascading floor options based on selected building
+  // Cascading floor options based on selected building(s)
   const availableFloors = useMemo(() => {
-    if (!filter.building) {
+    if (!filter.building || filter.building.length === 0) {
       return floorsList;
     }
-    return floorsList.filter(f => String(f.build_id) === String(filter.building));
+    return floorsList.filter(f =>
+      filter.building.some(bVal => String(f.build_id) === String(bVal))
+    );
   }, [filter.building, floorsList]);
 
   // Cascading room options based on selected building & floor
   const availableRooms = useMemo(() => {
     let rooms = roomsList;
 
-    if (filter.building) {
+    if (filter.building && filter.building.length > 0) {
       const buildingFloorIds = new Set(
         floorsList
-          .filter(f => String(f.build_id) === String(filter.building))
+          .filter(f => filter.building.some(bVal => String(f.build_id) === String(bVal)))
           .map(f => String(f.fl_id))
       );
-      rooms = rooms.filter(r => 
-        (r.building_id && String(r.building_id) === String(filter.building)) ||
+      rooms = rooms.filter(r =>
+        (r.building_id && filter.building.some(bVal => String(r.building_id) === String(bVal))) ||
         (r.fl_id && buildingFloorIds.has(String(r.fl_id)))
       );
     }
 
-    if (filter.floor) {
-      const matchedFloor = floorsList.find(f => f.floor_name === filter.floor);
-      if (matchedFloor) {
-        rooms = rooms.filter(r => String(r.fl_id) === String(matchedFloor.fl_id));
-      } else {
-        rooms = rooms.filter(r => 
-          String(r.floor_name || r.level || "").toLowerCase() === filter.floor.toLowerCase()
-        );
-      }
+    if (filter.floor && filter.floor.length > 0) {
+      const matchedFlIds = new Set(
+        floorsList
+          .filter(f => filter.floor.some(fVal => String(f.floor_name).toLowerCase() === String(fVal).toLowerCase()))
+          .map(f => String(f.fl_id))
+      );
+      rooms = rooms.filter(r =>
+        (r.fl_id && matchedFlIds.has(String(r.fl_id))) ||
+        filter.floor.some(fVal => String(r.floor_name || r.level || "").toLowerCase() === String(fVal).toLowerCase())
+      );
     }
 
     const seen = new Set();
@@ -151,16 +158,25 @@ export default function SIList() {
   const fetchInspections = useCallback(async () => {
     setIsLoading(true);
     try {
-      const selectedBuildingObj = buildingsList.find(b => String(b.build_id || b.id) === String(filter.building));
+      const bParam = Array.isArray(filter.building) && filter.building.length > 0
+        ? filter.building.map(bId => {
+          const bObj = buildingsList.find(b => String(b.build_id || b.id) === String(bId));
+          return bObj?.building_name || bId;
+        }).join(",")
+        : undefined;
+      const flParam = Array.isArray(filter.floor) && filter.floor.length > 0 ? filter.floor.join(",") : undefined;
+      const rmParam = Array.isArray(filter.room) && filter.room.length > 0 ? filter.room.join(",") : undefined;
+      const stParam = Array.isArray(filter.status) && filter.status.length > 0 ? filter.status.join(",") : undefined;
+
       const data = await safetyInspectionService.getInspections({
         page,
         limit,
         search: filter.q,
         contractor: filter.contractor,
-        status: filter.status,
-        building: selectedBuildingObj?.building_name || filter.building || undefined,
-        floor: filter.floor || undefined,
-        room: filter.room || undefined,
+        status: stParam,
+        building: bParam,
+        floor: flParam,
+        room: rmParam,
       });
 
       setInspections(data.inspections || []);
@@ -189,7 +205,7 @@ export default function SIList() {
           let issues = [];
           if (Array.isArray(item.issues)) issues = item.issues;
           else if (typeof item.issues === 'string') {
-            try { issues = JSON.parse(item.issues) || []; } catch {}
+            try { issues = JSON.parse(item.issues) || []; } catch { }
           }
           if (Array.isArray(issues)) {
             issues.forEach((iss) => {
@@ -259,7 +275,7 @@ export default function SIList() {
           modifiedByUserId: currentUser?.id,
           modifiedByUserName: currentUser?.name || currentUser?.username || 'System Auto-sync',
           modifiedByUserRole: currentUser?.role || 'SYSTEM'
-        }).catch(() => {});
+        }).catch(() => { });
       }
     });
   }, [obsStatusMap, inspections]);
@@ -318,6 +334,49 @@ export default function SIList() {
   const isObserver = siCtx.isObserver;
   const isReadOnly = isObserver;
 
+  const displayedInspections = useMemo(() => {
+    return (inspections || []).filter((r) => {
+      if (filter.no) {
+        const num = String(r.inspectionNumber || r.id || '').toLowerCase();
+        if (!num.includes(filter.no.toLowerCase())) return false;
+      }
+      if (filter.inspector) {
+        const insp = String(Array.isArray(r.performedBy) && r.performedBy.length > 0 ? r.performedBy.join(', ') : (r.modifiedByUserName || r.createdByUserName || '')).toLowerCase();
+        if (!insp.includes(filter.inspector.toLowerCase())) return false;
+      }
+      if (filter.date) {
+        const d = String(r.updatedTime || r.createdTime || r.inspectionDate || r.date || '');
+        if (!d.includes(filter.date)) return false;
+      }
+      if (Array.isArray(filter.building) && filter.building.length > 0) {
+        const bName = String(r.buildingName || '').toLowerCase();
+        const matchesB = filter.building.some(bVal => {
+          const bObj = buildingsList.find(b => String(b.build_id || b.id) === String(bVal));
+          const targetName = (bObj?.building_name || bVal).toLowerCase();
+          return bName.includes(targetName);
+        });
+        if (!matchesB) return false;
+      }
+      if (Array.isArray(filter.floor) && filter.floor.length > 0) {
+        const fl = String(r.floorLevel || '').toLowerCase();
+        if (!filter.floor.some(fVal => fl.includes(fVal.toLowerCase()))) return false;
+      }
+      if (Array.isArray(filter.room) && filter.room.length > 0) {
+        const rRooms = Array.isArray(r.selectedRooms) ? r.selectedRooms : [r.selectedRooms || r.specificLocation || ''];
+        const matchesRoom = filter.room.some(rmVal =>
+          rRooms.some(rr => String(rr).toLowerCase().includes(rmVal.toLowerCase()))
+        );
+        if (!matchesRoom) return false;
+      }
+      if (Array.isArray(filter.status) && filter.status.length > 0) {
+        const isClosedDirect = r.status === 'CLOSED' || r.status === 'COMPLETED' || r.isCompleted;
+        const currentStatus = isClosedDirect ? 'CLOSED' : (r.status === 'DRAFT' ? 'DRAFT' : 'IN_PROGRESS');
+        if (!filter.status.includes(currentStatus) && !filter.status.includes(r.status)) return false;
+      }
+      return true;
+    });
+  }, [inspections, filter, buildingsList]);
+
   return (
     <div className="si-dashboard-container">
       <div className="dash-hero">
@@ -336,76 +395,23 @@ export default function SIList() {
 
       <div className="panel dash-tablecard">
         <div className="dd-filters" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <input 
-            className="df-input" 
-            style={{ flex: '1 1 200px', minWidth: '180px' }} 
-            placeholder="Search Reference, Building, Location, Inspector..." 
-            value={filter.q} 
+          <input
+            className="df-input"
+            style={{ flex: '1 1 200px', minWidth: '180px' }}
+            placeholder="Search Reference, Building, Location, Inspector..."
+            value={filter.q}
             onChange={e => {
               setFilter({ ...filter, q: e.target.value });
               setPage(1);
-            }} 
-          />
-          <select 
-            className="df-input" 
-            style={{ minWidth: '130px' }}
-            value={filter.building} 
-            onChange={handleBuildingChange}
-          >
-            <option value="">All Buildings</option>
-            {buildingsList.map(b => (
-              <option key={b.build_id || b.id} value={b.build_id || b.id}>
-                {b.building_name}
-              </option>
-            ))}
-          </select>
-          <select 
-            className="df-input" 
-            style={{ minWidth: '130px' }}
-            value={filter.floor} 
-            onChange={handleFloorChange}
-          >
-            <option value="">All Floors</option>
-            {availableFloors.map((f, idx) => (
-              <option key={f.fl_id || idx} value={f.floor_name}>
-                {f.floor_name}
-              </option>
-            ))}
-          </select>
-          <select 
-            className="df-input" 
-            style={{ minWidth: '130px' }}
-            value={filter.room} 
-            onChange={handleRoomChange}
-          >
-            <option value="">All Rooms</option>
-            {availableRooms.map((r, idx) => (
-              <option key={r.id || idx} value={r.displayName}>
-                {r.displayName}
-              </option>
-            ))}
-          </select>
-          <select 
-            className="df-input" 
-            style={{ minWidth: '120px' }}
-            value={filter.status} 
-            onChange={e => {
-              setFilter({ ...filter, status: e.target.value });
-              setPage(1);
             }}
-          >
-            <option value="">All Statuses</option>
-            <option value="CLOSED">Closed</option>
-            <option value="IN_PROGRESS">In Progress</option>
-            <option value="DRAFT">Draft</option>
-          </select>
-          {(filter.q || filter.status || filter.building || filter.floor || filter.room) && (
+          />
+          {(filter.q || (Array.isArray(filter.status) && filter.status.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.floor) && filter.floor.length > 0) || (Array.isArray(filter.room) && filter.room.length > 0)) && (
             <button
               type="button"
               className="mod-btn-outline"
               style={{ height: '30px', padding: '0 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
               onClick={() => {
-                setFilter({ q: '', status: '', building: '', floor: '', room: '', contractor: '' });
+                setFilter({ q: '', no: '', status: [], building: [], floor: [], room: [], inspector: '', date: '', contractor: '' });
                 setPage(1);
               }}
               title="Reset all filters"
@@ -420,13 +426,94 @@ export default function SIList() {
             <thead>
               <tr>
                 <th>No.</th>
-                <th>Status</th>
                 <th>Building / Location</th>
                 <th>Floor / Level</th>
                 <th>Room(s)</th>
                 <th>Inspector</th>
                 <th>Date Modified</th>
-                <th style={{ textAlign: "center" }}>Actions</th>
+                <th style={{ minWidth: 110, width: 110, position: "sticky", top: 0, right: 170, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>Status</th>
+                <th style={{ minWidth: 170, width: 170, textAlign: "center", position: "sticky", top: 0, right: 0, zIndex: 21, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)" }}>Actions</th>
+              </tr>
+              <tr style={{ background: "var(--bg-card)" }}>
+                <th></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={buildingsList.map(b => ({ label: b.building_name, value: String(b.build_id || b.id) }))}
+                    selected={filter.building}
+                    onChange={vals => {
+                      setFilter(prev => ({
+                        ...prev,
+                        building: vals,
+                        floor: [],
+                        room: []
+                      }));
+                      setPage(1);
+                    }}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={availableFloors.map(f => ({ label: f.floor_name, value: f.floor_name }))}
+                    selected={filter.floor}
+                    onChange={vals => {
+                      setFilter(prev => ({
+                        ...prev,
+                        floor: vals,
+                        room: []
+                      }));
+                      setPage(1);
+                    }}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={availableRooms.map(r => ({ label: r.displayName, value: r.displayName }))}
+                    selected={filter.room}
+                    onChange={vals => {
+                      setFilter(prev => ({
+                        ...prev,
+                        room: vals
+                      }));
+                      setPage(1);
+                    }}
+                    placeholder="All"
+                  />
+                </th>
+                <th></th>
+                <th></th>
+                <th style={{ minWidth: 110, width: 110, position: "sticky", top: 38, right: 170, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>
+                  <TableMultiSelectFilter
+                    options={[
+                      { label: "Closed", value: "CLOSED" },
+                      { label: "In Progress", value: "IN_PROGRESS" }
+                    ]}
+                    selected={filter.status}
+                    onChange={vals => {
+                      setFilter(prev => ({ ...prev, status: vals }));
+                      setPage(1);
+                    }}
+                    placeholder="All"
+                    align="right"
+                  />
+                </th>
+                <th style={{ minWidth: 170, width: 170, position: "sticky", top: 38, right: 0, zIndex: 21, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", textAlign: "center" }}>
+                  {(filter.q || (Array.isArray(filter.status) && filter.status.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.floor) && filter.floor.length > 0) || (Array.isArray(filter.room) && filter.room.length > 0)) && (
+                    <button
+                      type="button"
+                      className="mod-btn-outline"
+                      style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
+                      title="Clear all filters"
+                      onClick={() => {
+                        setFilter({ q: '', no: '', status: [], building: [], floor: [], room: [], inspector: '', date: '', contractor: '' });
+                        setPage(1);
+                      }}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -436,14 +523,14 @@ export default function SIList() {
                     <i className="ti ti-loader ti-spin" style={{ marginRight: 8 }}></i> Loading inspections...
                   </td>
                 </tr>
-              ) : inspections.length === 0 ? (
+              ) : displayedInspections.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
                     No safety inspections found matching the filter criteria.
                   </td>
                 </tr>
               ) : (
-                inspections.map((r) => {
+                displayedInspections.map((r) => {
                   const isClosedDirect = r.status === 'CLOSED' || r.status === 'COMPLETED' || r.isCompleted;
                   const allIssues = (r.items || []).flatMap((item) => {
                     if (Array.isArray(item.issues)) return item.issues;
@@ -469,23 +556,42 @@ export default function SIList() {
                     <tr key={r.id} onClick={() => navigate(`/safety-inspection/${r.id}`)} style={{ cursor: 'pointer' }}>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center' }}>
-                          <span style={{ 
-                            background: isClosed ? '#22c55e' : '#f59e0b', 
-                            width: '10px', 
-                            height: '10px', 
+                          <span style={{
+                            background: isClosed ? '#22c55e' : '#f59e0b',
+                            width: '10px',
+                            height: '10px',
                             minWidth: '10px',
                             minHeight: '10px',
                             maxWidth: '10px',
                             maxHeight: '10px',
                             flexShrink: 0,
-                            borderRadius: '50%', 
+                            borderRadius: '50%',
                             marginRight: '8px',
                             display: 'inline-block'
                           }}></span>
                           <span style={{ color: '#0ea5e9', fontWeight: 600, whiteSpace: 'nowrap' }}>{displayId}</span>
                         </div>
                       </td>
-                      <td>
+                      <td>{r.buildingName || "Main Building"}</td>
+                      <td>{r.floorLevel || "-"}</td>
+                      <td style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={roomsText}>
+                        {roomsText}
+                      </td>
+                      <td>{inspectorName}</td>
+                      <td>{formatDate(r.updatedTime || r.createdTime)}</td>
+                      <td
+                        style={{
+                          position: "sticky",
+                          right: 170,
+                          zIndex: 2,
+                          minWidth: 110,
+                          width: 110,
+                          background: "var(--bg-card, #fff)",
+                          borderLeft: "1px solid var(--border-color)",
+                          boxShadow: "-4px 0 12px rgba(0,0,0,0.02)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         <span className={`badge ${isClosed ? 'badge-success' : 'badge-warning'}`} style={{
                           padding: '3px 8px',
                           borderRadius: '4px',
@@ -497,14 +603,19 @@ export default function SIList() {
                           {isClosed ? 'Closed' : (r.status === 'DRAFT' ? 'Draft' : 'In Progress')}
                         </span>
                       </td>
-                      <td>{r.buildingName || "Main Building"}</td>
-                      <td>{r.floorLevel || "-"}</td>
-                      <td style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={roomsText}>
-                        {roomsText}
-                      </td>
-                      <td>{inspectorName}</td>
-                      <td>{formatDate(r.updatedTime || r.createdTime)}</td>
-                      <td style={{ textAlign: "center" }} onClick={e => e.stopPropagation()}>
+                      <td
+                        style={{
+                          position: "sticky",
+                          right: 0,
+                          zIndex: 3,
+                          minWidth: 170,
+                          width: 170,
+                          background: "var(--bg-card, #fff)",
+                          borderLeft: "1px solid var(--border-color)",
+                          textAlign: "center"
+                        }}
+                        onClick={e => e.stopPropagation()}
+                      >
                         <div style={{ display: "flex", gap: "8px", justifyContent: "center", alignItems: "center" }}>
                           {/* View Button */}
                           <button
@@ -683,9 +794,9 @@ export default function SIList() {
                   setPage(1);
                 }}
               >
-                <option value={10}>10 per page</option>
-                <option value={20}>20 per page</option>
                 <option value={50}>50 per page</option>
+                <option value={20}>20 per page</option>
+                <option value={10}>10 per page</option>
               </select>
 
               <button

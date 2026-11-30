@@ -5,6 +5,7 @@ import observationService from "../../../services/observationService";
 import { getBuildings, getContractors } from "../../../services/authService";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { generateObservationStatsPdf } from "../utils/observationStatsPdfGenerator";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 import "./SODashboard.css";
 
 // ── Icons ──
@@ -445,17 +446,71 @@ const MultiSelectFilter = ({
   );
 };
 
+const DASHBOARD_FILTERS_KEY = "so_dashboard_filters";
+
+const getSavedDashboardFilters = () => {
+  try {
+    const raw = sessionStorage.getItem(DASHBOARD_FILTERS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (err) {
+    console.error("Error reading saved dashboard filters", err);
+  }
+  return null;
+};
+
 export default function SODashboard() {
   const navigate = useNavigate();
-  const [filter, setFilter] = useState({ q: '', contractor: '', status: '', type: '' });
+  const savedFilters = useMemo(() => getSavedDashboardFilters(), []);
+
+  const [filter, setFilter] = useState(() => {
+    const sf = savedFilters?.filter || {};
+    return {
+      q: sf.q || '',
+      site: Array.isArray(sf.site) ? sf.site : (sf.site ? [sf.site] : []),
+      contractor: Array.isArray(sf.contractor) ? sf.contractor : (sf.contractor ? [sf.contractor] : []),
+      category: Array.isArray(sf.category) ? sf.category : (sf.category ? [sf.category] : []),
+      type: Array.isArray(sf.type) ? sf.type : (sf.type ? [sf.type] : []),
+      status: Array.isArray(sf.status) ? sf.status : (sf.status ? [sf.status] : [])
+    };
+  });
 
   // Filter States
-  const [selectedBuildings, setSelectedBuildings] = useState([]);
-  const [selectedContractors, setSelectedContractors] = useState([]);
-  const [selectedRange, setSelectedRange] = useState('13m');
-  const [startDate, setStartDate] = useState(() => getDateRangeBounds('13m').startDate);
-  const [endDate, setEndDate] = useState(() => getDateRangeBounds('13m').endDate);
+  const [selectedBuildings, setSelectedBuildings] = useState(() => Array.isArray(savedFilters?.selectedBuildings) ? savedFilters.selectedBuildings : []);
+  const [selectedContractors, setSelectedContractors] = useState(() => Array.isArray(savedFilters?.selectedContractors) ? savedFilters.selectedContractors : []);
+  const [selectedRange, setSelectedRange] = useState(() => savedFilters?.selectedRange || '13m');
+  const [startDate, setStartDate] = useState(() => savedFilters?.startDate || getDateRangeBounds(savedFilters?.selectedRange || '13m').startDate);
+  const [endDate, setEndDate] = useState(() => savedFilters?.endDate || getDateRangeBounds(savedFilters?.selectedRange || '13m').endDate);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+
+  // Sync active filters to sessionStorage for seamless return navigation
+  useEffect(() => {
+    const toSave = {
+      selectedBuildings,
+      selectedContractors,
+      selectedRange,
+      startDate,
+      endDate,
+      filter
+    };
+    try {
+      sessionStorage.setItem(DASHBOARD_FILTERS_KEY, JSON.stringify(toSave));
+    } catch (err) {
+      console.error("Error saving dashboard filters", err);
+    }
+  }, [selectedBuildings, selectedContractors, selectedRange, startDate, endDate, filter]);
+
+  const handleResetFilters = () => {
+    const bounds = getDateRangeBounds('13m');
+    setSelectedBuildings([]);
+    setSelectedContractors([]);
+    setSelectedRange('13m');
+    setStartDate(bounds.startDate);
+    setEndDate(bounds.endDate);
+    setFilter({ q: '', site: [], contractor: [], category: [], type: [], status: [] });
+    try {
+      sessionStorage.removeItem(DASHBOARD_FILTERS_KEY);
+    } catch (err) {}
+  };
 
   const handleRangeChange = (range) => {
     setSelectedRange(range);
@@ -624,11 +679,27 @@ export default function SODashboard() {
       const numStr = r.observationNumber || r.id || '';
       const subjStr = r.subject || r.title || r.description || '';
       if (filter.q && !(subjStr + ' ' + numStr).toLowerCase().includes(filter.q.toLowerCase())) return false;
+      if (filter.number && !String(numStr).toLowerCase().includes(filter.number.toLowerCase())) return false;
+      const bName = r.buildingName || r.building || '';
+      if (Array.isArray(filter.site) ? filter.site.length > 0 && !filter.site.includes(bName) : filter.site && bName !== filter.site) return false;
       const cName = r.contractor || r.assignedContractorName || '';
-      if (filter.contractor && cName !== filter.contractor) return false;
-      if (filter.status && String(r.status || 'OPEN').toUpperCase() !== String(filter.status).toUpperCase()) return false;
-      const oType = r.obsType || r.observationType || '';
-      if (filter.type && oType !== filter.type && (filter.type === 'Positive' ? oType !== 'POSITIVE' : oType !== 'NEEDS_ATTENTION')) return false;
+      if (Array.isArray(filter.contractor) ? filter.contractor.length > 0 && !filter.contractor.includes(cName) : filter.contractor && cName !== filter.contractor) return false;
+      if (filter.subject && !String(subjStr).toLowerCase().includes(filter.subject.toLowerCase())) return false;
+      const cat = r.safetyCategory || r.category || '';
+      if (Array.isArray(filter.category) ? filter.category.length > 0 && !filter.category.includes(cat) : filter.category && cat !== filter.category) return false;
+      if (Array.isArray(filter.status) ? filter.status.length > 0 && !filter.status.map(s => s.toUpperCase()).includes(String(r.status || 'OPEN').toUpperCase()) : filter.status && String(r.status || 'OPEN').toUpperCase() !== String(filter.status).toUpperCase()) return false;
+      if (Array.isArray(filter.type) ? filter.type.length > 0 : filter.type) {
+        const types = Array.isArray(filter.type) ? filter.type : [filter.type];
+        const matchesType = types.some(t => {
+          const isPos = r.observationType === 'POSITIVE' || r.obsType === 'Positive';
+          return t.toLowerCase() === 'positive' ? isPos : !isPos;
+        });
+        if (!matchesType) return false;
+      }
+      if (filter.created) {
+        const dStr = r.observationDate || (r.date ? new Date(r.date).toISOString().split("T")[0] : "");
+        if (!dStr.includes(filter.created)) return false;
+      }
       return true;
     }).sort((a, b) => parseDate(b.date || b.createdTime) - parseDate(a.date || a.createdTime));
   }, [observationsList, filter, isContractor, contractorId, myContractorName, currentUser?.id]);
@@ -781,10 +852,10 @@ export default function SODashboard() {
 
       {/* ── KPIs ── */}
       <div className="dash-kpis">
+        <StatCard label="Total Observations" value={agg.total || 0} accent="#583C66" valColor="#583C66" icon="layers" sub="all time" />
         <StatCard label="This Week" value={agg.thisWeek || 0} accent="#131E40" icon="eye" sub="observations logged" foot={<><TrendPill pct={pctChange(agg.thisWeek || 0, agg.lastWeek || 0)} /> <span style={{marginLeft: 4, color:'var(--text-muted)'}}>vs last week</span></>} />
         <StatCard label="This Month" value={agg.thisMonth || 0} accent="#131E40" icon="calendar" sub="month to date" foot={<><TrendPill pct={pctChange(agg.thisMonth || 0, agg.lastMonth || 0)} /> <span style={{marginLeft: 4, color:'var(--text-muted)'}}>vs last month</span></>} />
         <StatCard label="Weekly Average" value={Number(agg.weeklyAvg || 0).toFixed(1)} accent="#7BBE97" valColor="#7BBE97" icon="activity" sub="over last 8 weeks" />
-        <StatCard label="Total Observations" value={agg.total || 0} accent="#583C66" valColor="#583C66" icon="layers" sub="all time" />
         <StatCard label="Last Week" value={agg.lastWeek || 0} accent="#8A8F9F" icon="clock" sub="complete week total" />
       </div>
 
@@ -845,7 +916,7 @@ export default function SODashboard() {
           style={{ padding: '4px 8px', border: '1px solid var(--border-color)', borderRadius: 6, fontSize: '0.75rem', background: 'var(--bg-main)', color: 'var(--text-main)', height: 28 }}
         />
 
-        {(selectedBuildings.length > 0 || selectedContractors.length > 0 || (selectedRange && selectedRange !== '13m') || (selectedRange === 'custom' && (startDate || endDate))) && (
+        {(selectedBuildings.length > 0 || selectedContractors.length > 0 || (selectedRange && selectedRange !== '13m') || (selectedRange === 'custom' && (startDate || endDate)) || Boolean(filter.q || filter.contractor || filter.status || filter.type)) && (
           <button
             type="button"
             className="btn btn-outline"
@@ -860,16 +931,13 @@ export default function SODashboard() {
               background: 'rgba(227, 43, 80, 0.06)',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '3px'
+              gap: '3px',
+              cursor: 'pointer'
             }}
-            onClick={() => {
-              setSelectedBuildings([]);
-              setSelectedContractors([]);
-              handleRangeChange('13m');
-            }}
-            title="Clear all filters"
+            onClick={handleResetFilters}
+            title="Reset all filters"
           >
-            &times; Clear
+            &times; Reset
           </button>
         )}
       </div>
@@ -1163,13 +1231,74 @@ export default function SODashboard() {
               <thead>
                 <tr>
                   <th>Number</th>
+                  <th>Subject</th>
                   <th>Site</th>
                   <th>Contractor</th>
-                  <th>Subject</th>
                   <th>Category</th>
                   <th>Type</th>
                   <th>Status</th>
                   <th>Created</th>
+                </tr>
+                <tr style={{ background: "var(--bg-card)" }}>
+                  <th></th>
+                  <th></th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={buildingOptions}
+                      selected={Array.isArray(filter.site) ? filter.site : (filter.site ? [filter.site] : [])}
+                      onChange={vals => setFilter(prev => ({ ...prev, site: vals }))}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={contractorOptions}
+                      selected={Array.isArray(filter.contractor) ? filter.contractor : (filter.contractor ? [filter.contractor] : [])}
+                      onChange={vals => setFilter(prev => ({ ...prev, contractor: vals }))}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={SAFETY_CATEGORIES}
+                      selected={Array.isArray(filter.category) ? filter.category : (filter.category ? [filter.category] : [])}
+                      onChange={vals => setFilter(prev => ({ ...prev, category: vals }))}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={[
+                        { label: "Positive", value: "Positive" },
+                        { label: "Needs Attention", value: "Needs Attention" }
+                      ]}
+                      selected={Array.isArray(filter.type) ? filter.type : (filter.type ? [filter.type] : [])}
+                      onChange={vals => setFilter(prev => ({ ...prev, type: vals }))}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={SO_STATUSES}
+                      selected={Array.isArray(filter.status) ? filter.status : (filter.status ? [filter.status] : [])}
+                      onChange={vals => setFilter(prev => ({ ...prev, status: vals }))}
+                      placeholder="All"
+                      align="right"
+                    />
+                  </th>
+                  <th style={{ textAlign: "center" }}>
+                    {(filter.q || (filter.site && filter.site.length > 0) || (filter.contractor && filter.contractor.length > 0) || (filter.category && filter.category.length > 0) || (filter.type && filter.type.length > 0) || (filter.status && filter.status.length > 0)) && (
+                      <button
+                        type="button"
+                        className="mod-btn-outline"
+                        style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
+                        title="Clear filters"
+                        onClick={() => setFilter(prev => ({ ...prev, q: '', site: [], contractor: [], category: [], type: [], status: [] }))}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -1204,6 +1333,7 @@ export default function SODashboard() {
                   return (
                     <tr key={r.id || Math.random()} style={{ cursor: 'pointer' }} onClick={() => navigate(`/safety-observations/details/${r.id}`)}>
                       <td><b>{numStr}</b></td>
+                      <td style={{ maxWidth: 200, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={subj}>{subj}</td>
                       <td>{bName}</td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1215,7 +1345,6 @@ export default function SODashboard() {
                           <span>{cName}</span>
                         </div>
                       </td>
-                      <td style={{ maxWidth: 200, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subj}</td>
                       <td>{cat}</td>
                       <td>{isPos ? <span className="badge badge-green">Positive</span> : <span className="badge badge-red">Needs Attention</span>}</td>
                       <td><span className={`badge ${getStatusBadgeClass(st)}`}>{st}</span></td>

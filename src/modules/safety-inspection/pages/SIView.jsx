@@ -201,7 +201,7 @@ export default function SIView() {
     if (!inspection || isReadOnly) return;
     const isCl = effectiveClosed;
     const nextStatus = isCl ? 'IN_PROGRESS' : 'CLOSED';
-    
+
     const result = await Swal.fire({
       title: isCl ? 'Reopen Inspection?' : 'Close Inspection?',
       text: isCl
@@ -288,7 +288,7 @@ export default function SIView() {
     if (!raw) return '';
     if (raw.startsWith('data:') || raw.startsWith('blob:')) return raw;
 
-    const envBase = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://api.beam.safesiteworks.com/development/m3south').replace(/\/+$/, '');
+    const envBase = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
     const cleanRaw = raw.replace(/\\/g, '/').trim();
     const filename = cleanRaw.split('/').pop()?.split('\\').pop()?.split('?')[0] || cleanRaw;
 
@@ -302,10 +302,55 @@ export default function SIView() {
     return `${envBase}/safety-inspections/photo-preview?file=${encodeURIComponent(filename)}`;
   };
 
+  const resolveLocationMapUrl = (raw) => {
+    if (!raw || typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+
+    const envBase = (
+      import.meta.env.VITE_API_BASE_URL ||
+      import.meta.env.VITE_API_URL ||
+      ''
+    ).replace(/\/+$/, '');
+
+    const clean = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (clean.startsWith('location-maps/') || clean.startsWith('uploads/location-maps/')) {
+      return `${envBase}/${clean}`;
+    }
+    const filename = clean.split('/').pop() || clean;
+    return `${envBase}/location-maps/${filename}`;
+  };
+
+  const getFileAttachmentInfo = (p) => {
+    if (!p) return { isDoc: false, type: "FILE", name: "File", color: "#64748b", bg: "#f1f5f9", border: "#e2e8f0" };
+    const rawUrl = typeof p === "object" ? (p.name || p.serverUrl || p.previewUrl || p.data || p.url || "") : String(p);
+    const lower = rawUrl.toLowerCase();
+    const name = (typeof p === "object" && p.name) ? p.name : (rawUrl.split("/").pop().split("\\").pop()?.split("?")[0] || rawUrl);
+
+    if (lower.includes(".pdf") || lower.includes("application/pdf")) {
+      return { isDoc: true, type: "PDF", name, color: "#dc2626", bg: "#fef2f2", border: "#fecaca" };
+    }
+    if (lower.includes(".pptx") || lower.includes(".ppt") || lower.includes("presentationml") || lower.includes("powerpoint")) {
+      return { isDoc: true, type: "PPT", name, color: "#ea580c", bg: "#fff7ed", border: "#fed7aa" };
+    }
+    if (lower.includes(".docx") || lower.includes(".doc") || lower.includes("wordprocessingml") || lower.includes("msword")) {
+      return { isDoc: true, type: "DOC", name, color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" };
+    }
+    if (lower.includes(".xlsx") || lower.includes(".xls") || lower.includes("spreadsheetml") || lower.includes("excel") || lower.includes(".csv")) {
+      return { isDoc: true, type: "EXCEL", name, color: "#16a34a", bg: "#f0fdf4", border: "#bbf7d0" };
+    }
+    if (lower.includes(".txt") || lower.includes("text/plain")) {
+      return { isDoc: true, type: "TXT", name, color: "#475569", bg: "#f8fafc", border: "#e2e8f0" };
+    }
+    return { isDoc: false, type: "IMG", name, color: "#3b82f6", bg: "#f8fafc", border: "#e2e8f0" };
+  };
+
   const handleImageError = (e, defaultFolder = 'safety-inspections') => {
     const current = e.currentTarget.src || '';
     const filename = current.split('/').pop()?.split('\\').pop()?.split('?')[0] || '';
-    const envBase = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://api.beam.safesiteworks.com/development/m3south').replace(/\/+$/, '');
+    const envBase = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
     // Avoid infinite loop if placeholder fails
     if (current.includes('placeholder') || current.includes('placehold.co')) return;
@@ -355,14 +400,14 @@ export default function SIView() {
   const history = Array.isArray(inspection.history) ? inspection.history : [];
   const performedByList = Array.isArray(inspection.performedBy) ? inspection.performedBy : (inspection.performedBy ? [inspection.performedBy] : []);
   const participantsList = Array.isArray(inspection.participants) ? inspection.participants : (inspection.participants ? [inspection.participants] : []);
-  const itemsList = inspection.items && inspection.items.length > 0 
-    ? inspection.items 
+  const itemsList = inspection.items && inspection.items.length > 0
+    ? inspection.items
     : STANDARD_CATEGORIES.map((cat, i) => ({
-        id: i + 1,
-        itemIndex: i + 1,
-        categoryName: cat,
-        status: 'na'
-      }));
+      id: i + 1,
+      itemIndex: i + 1,
+      categoryName: cat,
+      status: 'na'
+    }));
 
   return (
     <div className="siview-page">
@@ -412,11 +457,11 @@ export default function SIView() {
           </button>
         </div>
       </div>
-      
+
       <div className="siview-content">
         {/* Modern Card-based Metadata Layout */}
         <div className="siview-metadata-grid">
-          
+
           <div className="siview-card meta-card">
             <div className="meta-card-header">
               <i className="ti ti-briefcase"></i> Project Details
@@ -577,7 +622,7 @@ export default function SIView() {
                 </ul>
               </div>
               <div className="meta-list-group">
-                <span className="meta-label">Participants</span>
+                <span className="meta-label">Participants Involved</span>
                 <ul className="meta-ul">
                   {participantsList.length > 0 ? (
                     participantsList.map((p, i) => <li key={i}><i className="ti ti-user"></i> {p}</li>)
@@ -590,6 +635,50 @@ export default function SIView() {
           </div>
 
         </div>
+
+        {/* Location Floor Map Snapshot (matching exportable PDF) */}
+        {inspection.locationMapImage && (
+          <div className="siview-card" style={{ marginBottom: "24px", overflow: "hidden", padding: 0 }}>
+            <div className="meta-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 18px", borderBottom: "1px solid var(--border-color, #e2e8f0)", background: "var(--bg-card, #ffffff)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "14px", color: "var(--text-main, #1e293b)" }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#16a34a", display: "inline-block" }}></span>
+                <span>Location Floor Map &bull; {inspection.buildingName || "Building"} {inspection.floorLevel ? `(${inspection.floorLevel})` : ""}</span>
+              </div>
+              <span style={{ fontSize: "12px", color: "var(--text-muted, #64748b)", fontWeight: 600 }}>
+                Zone &amp; Work Area
+              </span>
+            </div>
+            <div style={{ padding: "14px", background: "var(--bg-card-subtle, #f8fafc)" }}>
+              <div
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid var(--border-color, #cbd5e1)",
+                  borderRadius: "6px",
+                  overflow: "hidden",
+                  width: "100%",
+                  cursor: "pointer",
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center"
+                }}
+                onClick={() => setPreviewImage({
+                  url: resolveLocationMapUrl(inspection.locationMapImage),
+                  title: `Location Floor Map • ${inspection.buildingName || 'Building'} ${inspection.floorLevel ? `(${inspection.floorLevel})` : ''}`
+                })}
+                title="Click to expand / view full size"
+              >
+                <img
+                  src={resolveLocationMapUrl(inspection.locationMapImage)}
+                  alt="Location Floor Map"
+                  style={{ width: "100%", maxHeight: "520px", objectFit: "contain", display: "block" }}
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Modern Elevated Checklist Rows */}
         <div className="siview-section-title">
@@ -627,10 +716,10 @@ export default function SIView() {
                   </div>
                   <div className="siview-cl-status-wrap">
                     <span className={`siview-badge badge-${rawStatus}`}>
-                      {rawStatus === 'na' ? 'Not Applicable' : 
-                       rawStatus === 'green' ? (item.isGoodPractice || issuesList.some(iss => iss.type === 'green' || iss.isGoodPractice) ? 'Passed • Good Practice' : 'Passed') : 
-                       rawStatus === 'yellow' ? 'Warning / Issue' : 
-                       rawStatus === 'red' ? 'Critical Action Needed' : rawStatus}
+                      {rawStatus === 'na' ? 'Not Applicable' :
+                        rawStatus === 'green' ? (item.isGoodPractice || issuesList.some(iss => iss.type === 'green' || iss.isGoodPractice) ? 'Passed • Good Practice' : 'Passed') :
+                          rawStatus === 'yellow' ? 'Warning / Issue' :
+                            rawStatus === 'red' ? 'Critical Action Needed' : rawStatus}
                     </span>
                   </div>
                 </div>
@@ -658,7 +747,13 @@ export default function SIView() {
                             >
                               <span className={`issue-dot ${dotClass}`}></span>
                               <span className="issue-id">{iss.id || iss.observationNumber || `SO-${i}`}</span>
-                              <span className="issue-text">{iss.text || iss.subject || (isGreen ? 'Good Practice' : 'Safety Observation')}</span>
+                              <span className="issue-text">
+                                {isGreen
+                                  ? (iss.text && (iss.text.toLowerCase().includes('good practice') || iss.text.toLowerCase().includes('positive'))
+                                    ? iss.text
+                                    : (iss.subject ? `${iss.id || iss.observationNumber || 'SO'}: ${iss.subject}` : `${iss.id || iss.observationNumber || 'SO'}: Good Practice`))
+                                  : (iss.text || iss.subject || 'Safety Observation')}
+                              </span>
                               {isObsClosed && (
                                 <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#16a34a', background: '#dcfce7', padding: '1px 5px', borderRadius: 4 }}>CLOSED</span>
                               )}
@@ -672,26 +767,60 @@ export default function SIView() {
                     {/* Inspection Checklist Item Photos (Visual Evidence) */}
                     {photosList.length > 0 && (
                       <div className="siview-cl-images">
-                        {photosList.map((img, i) => (
-                          <div
-                            key={i}
-                            className="siview-img-thumbnail"
-                            onClick={() => setPreviewImage({
-                              url: getFullImageUrl(img, 'safety-inspections'),
-                              title: `${item.categoryName || 'Item'} - Photo ${i + 1}`
-                            })}
-                            title="Click to zoom / view full photo"
-                          >
-                            <img
-                              src={getFullImageUrl(img, 'safety-inspections')}
-                              alt={`attachment-${i + 1}`}
-                              onError={(e) => handleImageError(e, 'safety-inspections')}
-                            />
-                            <div className="siview-img-overlay">
-                              <i className="ti ti-zoom-in"></i>
+                        {photosList.map((img, i) => {
+                          const docInfo = getFileAttachmentInfo(img);
+                          const fileUrl = getFullImageUrl(img, 'safety-inspections');
+                          if (docInfo.isDoc) {
+                            return (
+                              <a
+                                key={i}
+                                href={fileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="siview-img-thumbnail"
+                                style={{
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  background: docInfo.bg || '#f8fafc',
+                                  borderColor: docInfo.border || '#cbd5e1',
+                                  textDecoration: 'none',
+                                  padding: 4,
+                                  boxSizing: 'border-box'
+                                }}
+                                title={`Click to open/download ${docInfo.name}`}
+                              >
+                                <span style={{ fontSize: 9, fontWeight: 700, padding: '1px 4px', borderRadius: 3, background: docInfo.color || '#ef4444', color: '#fff' }}>
+                                  {docInfo.type}
+                                </span>
+                                <div style={{ fontSize: 8, color: '#334155', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 45, textAlign: 'center' }}>
+                                  {docInfo.name}
+                                </div>
+                              </a>
+                            );
+                          }
+                          return (
+                            <div
+                              key={i}
+                              className="siview-img-thumbnail"
+                              onClick={() => setPreviewImage({
+                                url: fileUrl,
+                                title: `${item.categoryName || 'Item'} - Photo ${i + 1}`
+                              })}
+                              title="Click to zoom / view full photo"
+                            >
+                              <img
+                                src={fileUrl}
+                                alt={`attachment-${i + 1}`}
+                                onError={(e) => handleImageError(e, 'safety-inspections')}
+                              />
+                              <div className="siview-img-overlay">
+                                <i className="ti ti-zoom-in"></i>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 
@@ -709,26 +838,60 @@ export default function SIView() {
                             Observation Evidence ({iss.observationNumber || iss.id || `SO-${i + 1}`}):
                           </div>
                           <div className="siview-cl-images">
-                            {obsPhotos.map((p, pIdx) => (
-                              <div
-                                key={pIdx}
-                                className="siview-img-thumbnail"
-                                onClick={() => setPreviewImage({
-                                  url: getFullImageUrl(p, 'observations'),
-                                  title: `${iss.observationNumber || iss.id || 'Observation'} - Photo ${pIdx + 1}`
-                                })}
-                                title="Click to zoom observation photo"
-                              >
-                                <img
-                                  src={getFullImageUrl(p, 'observations')}
-                                  alt={`obs-${iss.id || i}-photo-${pIdx + 1}`}
-                                  onError={(e) => handleImageError(e, 'observations')}
-                                />
-                                <div className="siview-img-overlay">
-                                  <i className="ti ti-zoom-in"></i>
+                            {obsPhotos.map((p, pIdx) => {
+                              const docInfo = getFileAttachmentInfo(p);
+                              const fileUrl = getFullImageUrl(p, 'observations');
+                              if (docInfo.isDoc) {
+                                return (
+                                  <a
+                                    key={pIdx}
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="siview-img-thumbnail"
+                                    style={{
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      background: docInfo.bg || '#f8fafc',
+                                      borderColor: docInfo.border || '#cbd5e1',
+                                      textDecoration: 'none',
+                                      padding: 4,
+                                      boxSizing: 'border-box'
+                                    }}
+                                    title={`Click to open/download ${docInfo.name}`}
+                                  >
+                                    <span style={{ fontSize: 9, fontWeight: 700, padding: '1px 4px', borderRadius: 3, background: docInfo.color || '#ef4444', color: '#fff' }}>
+                                      {docInfo.type}
+                                    </span>
+                                    <div style={{ fontSize: 8, color: '#334155', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 45, textAlign: 'center' }}>
+                                      {docInfo.name}
+                                    </div>
+                                  </a>
+                                );
+                              }
+                              return (
+                                <div
+                                  key={pIdx}
+                                  className="siview-img-thumbnail"
+                                  onClick={() => setPreviewImage({
+                                    url: fileUrl,
+                                    title: `${iss.observationNumber || iss.id || 'Observation'} - Photo ${pIdx + 1}`
+                                  })}
+                                  title="Click to zoom observation photo"
+                                >
+                                  <img
+                                    src={fileUrl}
+                                    alt={`obs-${iss.id || i}-photo-${pIdx + 1}`}
+                                    onError={(e) => handleImageError(e, 'observations')}
+                                  />
+                                  <div className="siview-img-overlay">
+                                    <i className="ti ti-zoom-in"></i>
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -867,10 +1030,12 @@ export default function SIView() {
                       <span className="obs-modal-label">Category</span>
                       <span className="obs-modal-value">{selectedObs.category || selectedObs.mainCategory || "-"}</span>
                     </div>
-                    <div className="obs-modal-item">
-                      <span className="obs-modal-label">Subcategory / Subject</span>
-                      <span className="obs-modal-value">{selectedObs.subcategory || selectedObs.subject || "-"}</span>
-                    </div>
+                    {selectedObs.observationType !== "POSITIVE" && selectedObs.natureOfFinding !== "GOOD_PRACTICE" && (
+                      <div className="obs-modal-item">
+                        <span className="obs-modal-label">Subcategory / Subject</span>
+                        <span className="obs-modal-value">{selectedObs.subcategory || selectedObs.subject || "-"}</span>
+                      </div>
+                    )}
                     <div className="obs-modal-item">
                       <span className="obs-modal-label">Assigned Contractor</span>
                       <span className="obs-modal-value">{selectedObs.subcontractorName || selectedObs.contractorName || selectedObs.subcontractor || "-"}</span>
@@ -913,26 +1078,60 @@ export default function SIView() {
 
                     return (
                       <div className="obs-modal-item">
-                        <span className="obs-modal-label">Observation Photos ({obsPhotos.length})</span>
+                        <span className="obs-modal-label">Observation Photos & Attachments ({obsPhotos.length})</span>
                         <div className="obs-modal-photos-grid">
-                          {obsPhotos.map((p, idx) => (
-                            <div
-                              key={idx}
-                              className="obs-modal-photo-thumb"
-                              onClick={() => setPreviewImage({
-                                url: getFullImageUrl(p, 'observations'),
-                                title: `${selectedObs.observationNumber || 'Observation'} - Photo ${idx + 1}`
-                              })}
-                              title="Click to zoom photo"
-                              style={{ cursor: 'pointer' }}
-                            >
-                              <img
-                                src={getFullImageUrl(p, 'observations')}
-                                alt={`obs-photo-${idx + 1}`}
-                                onError={(e) => handleImageError(e, 'observations')}
-                              />
-                            </div>
-                          ))}
+                          {obsPhotos.map((p, idx) => {
+                            const docInfo = getFileAttachmentInfo(p);
+                            const fileUrl = getFullImageUrl(p, 'observations');
+                            if (docInfo.isDoc) {
+                              return (
+                                <a
+                                  key={idx}
+                                  href={fileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="obs-modal-photo-thumb"
+                                  style={{
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: docInfo.bg || '#f8fafc',
+                                    borderColor: docInfo.border || '#cbd5e1',
+                                    textDecoration: 'none',
+                                    padding: 6,
+                                    boxSizing: 'border-box'
+                                  }}
+                                  title={`Click to open/download ${docInfo.name}`}
+                                >
+                                  <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 3, background: docInfo.color || '#ef4444', color: '#fff' }}>
+                                    {docInfo.type}
+                                  </span>
+                                  <div style={{ fontSize: 9, color: '#334155', marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 88, textAlign: 'center' }}>
+                                    {docInfo.name}
+                                  </div>
+                                </a>
+                              );
+                            }
+                            return (
+                              <div
+                                key={idx}
+                                className="obs-modal-photo-thumb"
+                                onClick={() => setPreviewImage({
+                                  url: fileUrl,
+                                  title: `${selectedObs.observationNumber || 'Observation'} - Photo ${idx + 1}`
+                                })}
+                                title="Click to zoom photo"
+                                style={{ cursor: 'pointer' }}
+                              >
+                                <img
+                                  src={fileUrl}
+                                  alt={`obs-photo-${idx + 1}`}
+                                  onError={(e) => handleImageError(e, 'observations')}
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     );
@@ -944,26 +1143,60 @@ export default function SIView() {
 
                     return (
                       <div className="obs-modal-item">
-                        <span className="obs-modal-label">Resolution Proof Photos ({resPhotos.length})</span>
+                        <span className="obs-modal-label">Resolution Proof Photos & Attachments ({resPhotos.length})</span>
                         <div className="obs-modal-photos-grid">
-                          {resPhotos.map((p, idx) => (
-                            <div
-                              key={idx}
-                              className="obs-modal-photo-thumb"
-                              onClick={() => setPreviewImage({
-                                url: getFullImageUrl(p, 'observations'),
-                                title: `${selectedObs.observationNumber || 'Observation'} - Resolution Photo ${idx + 1}`
-                              })}
-                              title="Click to zoom resolution photo"
-                              style={{ cursor: 'pointer' }}
-                            >
-                              <img
-                                src={getFullImageUrl(p, 'observations')}
-                                alt={`res-photo-${idx + 1}`}
-                                onError={(e) => handleImageError(e, 'observations')}
-                              />
-                            </div>
-                          ))}
+                          {resPhotos.map((p, idx) => {
+                            const docInfo = getFileAttachmentInfo(p);
+                            const fileUrl = getFullImageUrl(p, 'observations');
+                            if (docInfo.isDoc) {
+                              return (
+                                <a
+                                  key={idx}
+                                  href={fileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="obs-modal-photo-thumb"
+                                  style={{
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: docInfo.bg || '#f8fafc',
+                                    borderColor: docInfo.border || '#cbd5e1',
+                                    textDecoration: 'none',
+                                    padding: 6,
+                                    boxSizing: 'border-box'
+                                  }}
+                                  title={`Click to open/download ${docInfo.name}`}
+                                >
+                                  <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 3, background: docInfo.color || '#ef4444', color: '#fff' }}>
+                                    {docInfo.type}
+                                  </span>
+                                  <div style={{ fontSize: 9, color: '#334155', marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 88, textAlign: 'center' }}>
+                                    {docInfo.name}
+                                  </div>
+                                </a>
+                              );
+                            }
+                            return (
+                              <div
+                                key={idx}
+                                className="obs-modal-photo-thumb"
+                                onClick={() => setPreviewImage({
+                                  url: fileUrl,
+                                  title: `${selectedObs.observationNumber || 'Observation'} - Resolution Photo ${idx + 1}`
+                                })}
+                                title="Click to zoom resolution photo"
+                                style={{ cursor: 'pointer' }}
+                              >
+                                <img
+                                  src={fileUrl}
+                                  alt={`res-photo-${idx + 1}`}
+                                  onError={(e) => handleImageError(e, 'observations')}
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     );
@@ -990,9 +1223,9 @@ export default function SIView() {
                   <i className="ti ti-external-link"></i> Go to Full Observation Page
                 </button>
               )}
-              <button 
+              <button
                 type="button"
-                className="siview-btn-download" 
+                className="siview-btn-download"
                 style={{ fontSize: "13px", padding: "8px 16px" }}
                 onClick={() => setShowObsModal(false)}
               >
@@ -1029,12 +1262,32 @@ export default function SIView() {
                 </button>
               </div>
             </div>
-            <img
-              src={previewImage.url}
-              alt="Enlarged view"
-              className="siview-lightbox-img"
-              onError={(e) => handleImageError(e)}
-            />
+            {getFileAttachmentInfo(previewImage.url).isDoc ? (
+              <div style={{ padding: "40px 20px", textAlign: "center", background: "#f8fafc", borderRadius: 8, margin: 16 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, padding: "4px 10px", borderRadius: 4, background: getFileAttachmentInfo(previewImage.url).color || "#ef4444", color: "#fff", display: "inline-block", marginBottom: 12 }}>
+                  {getFileAttachmentInfo(previewImage.url).type}
+                </span>
+                <div style={{ fontSize: 14, fontWeight: 600, color: "#334155", marginBottom: 16, wordBreak: "break-all" }}>
+                  {getFileAttachmentInfo(previewImage.url).name}
+                </div>
+                <a
+                  href={previewImage.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="siview-btn-download"
+                  style={{ display: "inline-block", padding: "8px 20px", textDecoration: "none", color: "#fff", background: "#0284c7", borderRadius: 6, fontSize: 13, fontWeight: 600 }}
+                >
+                  <i className="ti ti-download" style={{ marginRight: 6 }}></i> Open / Download File
+                </a>
+              </div>
+            ) : (
+              <img
+                src={previewImage.url}
+                alt="Enlarged view"
+                className="siview-lightbox-img"
+                onError={(e) => handleImageError(e)}
+              />
+            )}
           </div>
         </div>
       )}

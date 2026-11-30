@@ -5,6 +5,7 @@ import { observationService } from "../../../services/observationService";
 import { getContractors, getBuildings } from "../../../services/authService";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { SAFETY_CATEGORIES } from "../data/observations";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 import "../../../styles/module-shared.css";
 
 const BarChartIcon = () => (
@@ -121,16 +122,66 @@ const ContractorLogo = ({ logoVal, name, size = 24 }) => {
   );
 };
 
+const SO_LIST_FILTERS_KEY = "so_list_filters";
+
+const getSavedSOListFilters = () => {
+  try {
+    const raw = sessionStorage.getItem(SO_LIST_FILTERS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (err) {
+    console.error("Error reading saved SO list filters", err);
+  }
+  return null;
+};
+
+const toArrayFilter = (val) => {
+  if (Array.isArray(val)) return val;
+  if (typeof val === "string" && val.trim()) return [val.trim()];
+  return [];
+};
+
 function SOList() {
   const navigate = useNavigate();
+  const savedFilters = useMemo(() => getSavedSOListFilters(), []);
+
   const [observations, setObservations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [filterType, setFilterType] = useState("");
-  const [filterCategory, setFilterCategory] = useState("");
-  const [filterContractor, setFilterContractor] = useState("");
-  const [filterLocation, setFilterLocation] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
+  const [searchTerm, setSearchTerm] = useState(() => savedFilters?.searchTerm || "");
+  const [filterType, setFilterType] = useState(() => toArrayFilter(savedFilters?.filterType));
+  const [filterCategory, setFilterCategory] = useState(() => toArrayFilter(savedFilters?.filterCategory));
+  const [filterContractor, setFilterContractor] = useState(() => toArrayFilter(savedFilters?.filterContractor));
+  const [filterLocation, setFilterLocation] = useState(() => toArrayFilter(savedFilters?.filterLocation));
+  const [filterStatus, setFilterStatus] = useState(() => toArrayFilter(savedFilters?.filterStatus));
+  const [filterRisk, setFilterRisk] = useState(() => toArrayFilter(savedFilters?.filterRisk));
+
+  useEffect(() => {
+    const toSave = {
+      searchTerm,
+      filterType,
+      filterCategory,
+      filterContractor,
+      filterLocation,
+      filterStatus,
+      filterRisk
+    };
+    try {
+      sessionStorage.setItem(SO_LIST_FILTERS_KEY, JSON.stringify(toSave));
+    } catch (e) {}
+  }, [searchTerm, filterType, filterCategory, filterContractor, filterLocation, filterStatus, filterRisk]);
+
+  const handleResetFilters = () => {
+    setSearchTerm("");
+    setFilterType([]);
+    setFilterCategory([]);
+    setFilterContractor([]);
+    setFilterLocation([]);
+    setFilterStatus([]);
+    setFilterRisk([]);
+    setCurrentPage(1);
+    try {
+      sessionStorage.removeItem(SO_LIST_FILTERS_KEY);
+    } catch (e) {}
+  };
 
   const [buildingsList, setBuildingsList] = useState([]);
   const [contractorsList, setContractorsList] = useState([]);
@@ -220,7 +271,7 @@ function SOList() {
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(50);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
@@ -299,11 +350,21 @@ function SOList() {
       } else {
         if (isDepartment) params.userRole = "DEPARTMENT";
       }
-      if (filterStatus) params.status = filterStatus;
-      if (filterType) params.type = filterType;
-      if (filterCategory) params.category = filterCategory;
-      if (filterContractor) params.contractor = filterContractor;
-      if (filterLocation) params.building = filterLocation;
+      if (filterStatus.length === 1) params.status = filterStatus[0];
+      else if (filterStatus.length > 1) params.status = filterStatus.join(",");
+
+      if (filterType.length === 1) params.type = filterType[0];
+      else if (filterType.length > 1) params.type = filterType.join(",");
+
+      if (filterCategory.length === 1) params.category = filterCategory[0];
+      else if (filterCategory.length > 1) params.category = filterCategory.join(",");
+
+      if (filterContractor.length === 1) params.contractor = filterContractor[0];
+      else if (filterContractor.length > 1) params.contractor = filterContractor.join(",");
+
+      if (filterLocation.length === 1) params.building = filterLocation[0];
+      else if (filterLocation.length > 1) params.building = filterLocation.join(",");
+
       if (searchTerm) params.search = searchTerm;
 
       const res = await observationService.getObservations(params);
@@ -348,7 +409,35 @@ function SOList() {
     fetchObservations();
   }, [currentPage, pageSize, filterStatus, filterType, filterCategory, filterContractor, filterLocation, searchTerm, isContractor, contractorId, myContractorName]);
 
-  const displayedObservations = observations;
+  const displayedObservations = useMemo(() => {
+    return observations.filter((o) => {
+      if (filterType.length > 0) {
+        const oType = String(o.observationType || o.type || "").toUpperCase();
+        if (!filterType.includes(oType)) return false;
+      }
+      if (filterContractor.length > 0) {
+        const cName = String(o.assignedContractorName || o.contractor || "").toLowerCase();
+        if (!filterContractor.some(c => cName.includes(c.toLowerCase()))) return false;
+      }
+      if (filterCategory.length > 0) {
+        const cat = o.safetyCategory || o.category || "";
+        if (!filterCategory.includes(cat)) return false;
+      }
+      if (filterRisk.length > 0) {
+        const rk = String(o.riskLevel || "").toUpperCase();
+        if (!filterRisk.includes(rk)) return false;
+      }
+      if (filterLocation.length > 0) {
+        const bName = String(o.buildingName || o.building || "").toLowerCase();
+        if (!filterLocation.some(loc => bName.includes(loc.toLowerCase()))) return false;
+      }
+      if (filterStatus.length > 0) {
+        const st = String(o.status || "").toUpperCase();
+        if (!filterStatus.includes(st)) return false;
+      }
+      return true;
+    });
+  }, [observations, filterType, filterContractor, filterCategory, filterRisk, filterLocation, filterStatus]);
 
   const uniqueContractors = useMemo(() => {
     if (isContractor && myContractorName) return [myContractorName];
@@ -515,6 +604,32 @@ function SOList() {
             </option>
           ))}
         </select>
+
+        {(searchTerm || filterType || filterCategory || filterContractor || filterLocation || filterStatus) && (
+          <button
+            type="button"
+            className="mod-btn-outline"
+            onClick={handleResetFilters}
+            style={{
+              borderColor: 'rgba(227, 43, 80, 0.3)',
+              color: '#E32B50',
+              padding: '6px 14px',
+              fontSize: '13px',
+              fontWeight: 600,
+              borderRadius: '6px',
+              background: 'rgba(227, 43, 80, 0.05)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              cursor: 'pointer',
+              height: '38px',
+              alignSelf: 'center'
+            }}
+            title="Reset all filters"
+          >
+            &times; Reset
+          </button>
+        )}
       </div>
 
       {/* Observations Table */}
@@ -530,23 +645,114 @@ function SOList() {
             <table className="mod-table">
               <thead>
                 <tr>
-                  <th>Ref #</th>
-                  <th>Date</th>
-                  <th>Type</th>
-                  <th>Status</th>
-                  <th>Contractor</th>
-                  <th>Category</th>
-                  <th>Risk</th>
-                  <th>Location</th>
-                  <th>Subject</th>
-                  <th>Reporter</th>
-                  <th>Action</th>
+                  <th className="ith">Ref #</th>
+                  <th className="ith">Subject</th>
+                  <th className="ith">Date</th>
+                  <th className="ith">Type</th>
+                  <th className="ith">Contractor</th>
+                  <th className="ith">Category</th>
+                  <th className="ith">Risk</th>
+                  <th className="ith">Location</th>
+                  <th className="ith">Reporter</th>
+                  <th className="ith" style={{ minWidth: 110, width: 110, position: "sticky", right: 120, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>Status</th>
+                  <th className="ith" style={{ minWidth: 120, width: 120, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)" }}>Action</th>
+                </tr>
+                <tr style={{ background: "var(--bg-card)" }}>
+                  <th></th>
+                  <th></th>
+                  <th></th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={[
+                        { label: "Positive", value: "POSITIVE" },
+                        { label: "Needs Attention", value: "NEEDS_ATTENTION" }
+                      ]}
+                      selected={filterType}
+                      onChange={(vals) => { setFilterType(vals); setCurrentPage(1); }}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    {isContractor ? (
+                      <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-muted)" }}>{myContractorName || "Contractor"}</span>
+                    ) : (
+                      <TableMultiSelectFilter
+                        options={uniqueContractors}
+                        selected={filterContractor}
+                        onChange={(vals) => { setFilterContractor(vals); setCurrentPage(1); }}
+                        placeholder="All"
+                      />
+                    )}
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={SAFETY_CATEGORIES}
+                      selected={filterCategory}
+                      onChange={(vals) => { setFilterCategory(vals); setCurrentPage(1); }}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={[
+                        { label: "Low", value: "LOW" },
+                        { label: "Medium", value: "MEDIUM" },
+                        { label: "High", value: "HIGH" },
+                        { label: "Critical", value: "CRITICAL" }
+                      ]}
+                      selected={filterRisk}
+                      onChange={(vals) => { setFilterRisk(vals); setCurrentPage(1); }}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={uniqueLocations}
+                      selected={filterLocation}
+                      onChange={(vals) => { setFilterLocation(vals); setCurrentPage(1); }}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th></th>
+                  <th style={{ minWidth: 110, width: 110, position: "sticky", right: 120, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>
+                    <TableMultiSelectFilter
+                      options={[
+                        { label: "Open", value: "OPEN" },
+                        { label: "Assigned", value: "ASSIGNED" },
+                        { label: "Accepted", value: "ACCEPTED" },
+                        { label: "Resolved", value: "RESOLVED" },
+                        { label: "Closed", value: "CLOSED" },
+                        { label: "Rejected", value: "REJECTED" },
+                        { label: "Escalated", value: "ESCALATED" }
+                      ]}
+                      selected={filterStatus}
+                      onChange={(vals) => { setFilterStatus(vals); setCurrentPage(1); }}
+                      placeholder="All"
+                      align="right"
+                    />
+                  </th>
+                  <th style={{ minWidth: 120, width: 120, position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", textAlign: "center" }}>
+                    {(filterType.length > 0 || filterStatus.length > 0 || filterContractor.length > 0 || filterCategory.length > 0 || filterRisk.length > 0 || filterLocation.length > 0 || searchTerm) && (
+                      <button
+                        type="button"
+                        className="mod-btn-outline"
+                        style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
+                        title="Clear filters"
+                        onClick={handleResetFilters}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {displayedObservations.map((o) => (
                   <tr key={o.id} onClick={() => navigate(`/safety-observations/details/${o.id}`)} style={{ cursor: "pointer" }}>
-                    <td style={{ fontWeight: 700, fontFamily: "monospace" }}>{o.observationNumber}</td>
+                    <td style={{ fontWeight: 700, fontFamily: "monospace", whiteSpace: "nowrap" }}>{o.observationNumber}</td>
+                    <td style={{ maxWidth: 220, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: 600 }} title={o.subject || o.description}>
+                      {o.subject || "—"}
+                    </td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       {o.observationDate || (o.createdTime ? new Date(o.createdTime).toISOString().split("T")[0] : "-")}
                       {o.observationTime && (
@@ -561,23 +767,6 @@ function SOList() {
                       ) : (
                         <span className="badge badge-red">Needs Attention</span>
                       )}
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          (o.status || "").toUpperCase() === "CLOSED"
-                            ? "badge-green"
-                            : (o.status || "").toUpperCase() === "REJECTED" || (o.status || "").toUpperCase() === "ESCALATED"
-                            ? "badge-red"
-                            : (o.status || "").toUpperCase() === "ASSIGNED"
-                            ? "badge-purple"
-                            : (o.status || "").toUpperCase() === "ACCEPTED" || (o.status || "").toUpperCase() === "RESOLVED" || (o.status || "").toUpperCase() === "IN_PROGRESS"
-                            ? "badge-orange"
-                            : "badge-blue"
-                        }`}
-                      >
-                        {o.status || "OPEN"}
-                      </span>
                     </td>
                     <td>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -621,7 +810,7 @@ function SOList() {
                     </td>
                     <td>
                       <div style={{ fontWeight: 500 }}>{o.safetyCategory || "-"}</div>
-                      {o.subcategory && (
+                      {o.observationType !== "POSITIVE" && o.subcategory && (
                         <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
                           {o.subcategory}
                         </div>
@@ -643,12 +832,46 @@ function SOList() {
                       </span>
                     </td>
                     <td>{o.buildingName || o.specificLocation || "-"}</td>
-                    <td style={{ maxWidth: 200, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={o.description}>
-                      {o.subject}
+                    <td style={{ whiteSpace: "nowrap" }}>{o.createdByUserName || o.createdByRole || "-"}</td>
+                    <td
+                      style={{
+                        position: "sticky",
+                        right: 120,
+                        zIndex: 2,
+                        background: "var(--bg-card, #fff)",
+                        borderLeft: "1px solid var(--border-color)",
+                        boxShadow: "-4px 0 12px rgba(0,0,0,0.02)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <span
+                        className={`badge ${
+                          (o.status || "").toUpperCase() === "CLOSED"
+                            ? "badge-green"
+                            : (o.status || "").toUpperCase() === "REJECTED" || (o.status || "").toUpperCase() === "ESCALATED"
+                            ? "badge-red"
+                            : (o.status || "").toUpperCase() === "ASSIGNED"
+                            ? "badge-purple"
+                            : (o.status || "").toUpperCase() === "ACCEPTED" || (o.status || "").toUpperCase() === "RESOLVED" || (o.status || "").toUpperCase() === "IN_PROGRESS"
+                            ? "badge-orange"
+                            : "badge-blue"
+                        }`}
+                      >
+                        {o.status || "OPEN"}
+                      </span>
                     </td>
-                    <td style={{ whiteSpace: "nowrap" }}>{o.createdByUserName || o.createdByRole}</td>
-                    <td>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <td
+                      style={{
+                        position: "sticky",
+                        right: 0,
+                        zIndex: 3,
+                        background: "var(--bg-card, #fff)",
+                        borderLeft: "1px solid var(--border-color)",
+                        textAlign: "center",
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}>
                         <button
                           className="mod-btn-outline"
                           style={{
@@ -791,10 +1014,10 @@ function SOList() {
                   setCurrentPage(1);
                 }}
               >
-                <option value={5}>5</option>
                 <option value={10}>10</option>
                 <option value={25}>25</option>
                 <option value={50}>50</option>
+                <option value={100}>100</option>
               </select>
             </div>
 

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import PageHeader from "../../../components/common/PageHeader/PageHeader";
 import { observationService } from "../../../services/observationService";
-import { getContractors, getBuildings, getRooms, getFloors } from "../../../services/authService";
+import { getContractors, getBuildings, getRooms, getFloors, getUserContactDetails, fetchCurrentUserContact } from "../../../services/authService";
 import { API_BASE_URL } from "../../../services/api";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { OBSERVATION_CATEGORIES_TREE, SAFETY_CATEGORIES } from "../data/observations";
@@ -17,7 +17,7 @@ import { getPreferredCameraStream } from "../../../utils/cameraUtils";
 import "../../../styles/module-shared.css";
 
 const defaultProjectName = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').toLowerCase().includes('north')
-  ? 'M3NORTH'
+  ? 'M3SOUTH'
   : (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').toLowerCase().includes('infra')
     ? 'M3INFRASTRUCTURE'
     : 'M3SOUTH';
@@ -36,6 +36,7 @@ const initialForm = {
   projectName: defaultProjectName,
   assignedContractorId: "",
   assignedContractorName: "",
+  subContractor: "",
   description: "",
   buildingId: "",
   buildingName: "",
@@ -108,6 +109,13 @@ function SOCreate() {
   const fileInputRef = useRef(null);
 
   const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+  const [userContact, setUserContact] = useState(getUserContactDetails);
+
+  useEffect(() => {
+    fetchCurrentUserContact().then(c => {
+      if (c) setUserContact(c);
+    });
+  }, []);
   const modCtx = useMemo(() => getModuleUserContext("safety-observations", currentUser), [currentUser]);
   const isContractor = modCtx.isContractor;
   const isDepartment = modCtx.isDepartment;
@@ -167,6 +175,7 @@ function SOCreate() {
           projectName: obs.projectName || "M3SOUTH",
           assignedContractorId: obs.assignedContractorId ? String(obs.assignedContractorId) : "",
           assignedContractorName: obs.assignedContractorName || "",
+          subContractor: obs.subContractor || "",
           description: obs.description || "",
           buildingId: obs.buildingId ? String(obs.buildingId) : "",
           buildingName: obs.buildingName || "",
@@ -491,9 +500,13 @@ function SOCreate() {
     if ((form.subcategory === "Please Fill" || form.safetyCategory === "Other") && !form.customSubcategory?.trim()) {
       errs.customSubcategory = "Please specify details for other category";
     }
+    if (!form.assignedContractorId) errs.assignedContractorId = "Assign to Contractor is required";
     if (!form.description) errs.description = "Required";
     if (!building) errs.building = "Location/Building is required";
-    if (!form.specificLocation) errs.specificLocation = "Specific location detail is required";
+    if (!level) errs.level = "Floor/Level is required";
+    if (!form.specificLocation || !form.specificLocation.trim()) {
+      errs.specificLocation = "Specific location / rooms is required";
+    }
     return errs;
   };
 
@@ -559,6 +572,7 @@ function SOCreate() {
         formData.append("assignedContractorId", form.assignedContractorId);
       }
       if (form.assignedContractorName) formData.append("assignedContractorName", form.assignedContractorName);
+      if (form.subContractor) formData.append("subContractor", form.subContractor.trim());
       if (form.immediateActionTaken) formData.append("immediateActionTaken", form.immediateActionTaken);
 
       // Append selected photo files to the multipart request
@@ -916,9 +930,11 @@ function SOCreate() {
 
           {/* Contractor Selection */}
           <div className="mod-form-group">
-            <label className="mod-form-label">Assign to Contractor</label>
+            <label className="mod-form-label">
+              Assign to Contractor <span style={{ color: "#E32B50" }}>*</span>
+            </label>
             <select
-              className="mod-form-select"
+              className={`mod-form-select ${errors.assignedContractorId ? "error" : ""}`}
               name="assignedContractorId"
               value={form.assignedContractorId}
               onChange={handleChange}
@@ -935,6 +951,22 @@ function SOCreate() {
                 );
               })}
             </select>
+            {errors.assignedContractorId && <div className="mod-form-error">{errors.assignedContractorId}</div>}
+          </div>
+
+          {/* Sub Contractor */}
+          <div className="mod-form-group">
+            <label className="mod-form-label">
+              Sub Contractor <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 400 }}>(Optional)</span>
+            </label>
+            <input
+              type="text"
+              name="subContractor"
+              className="mod-form-input"
+              placeholder="e.g. Subcontractor company name"
+              value={form.subContractor || ""}
+              onChange={handleChange}
+            />
           </div>
 
           {/* Description */}
@@ -990,9 +1022,11 @@ function SOCreate() {
 
             {/* Floor/Level Select */}
             <div className="mod-form-group">
-              <label className="mod-form-label">Floor/Level</label>
+              <label className="mod-form-label">
+                Floor/Level <span style={{ color: "#E32B50" }}>*</span>
+              </label>
               <select
-                className="mod-form-select"
+                className={`mod-form-select ${errors.level ? "error" : ""}`}
                 value={level}
                 disabled={!building}
                 onChange={(e) => {
@@ -1000,6 +1034,7 @@ function SOCreate() {
                   setSelectedRooms([]);
                   setSelectedZone(null);
                   setForm((prev) => ({ ...prev, floorLevel: e.target.value }));
+                  if (errors.level) setErrors((prev) => ({ ...prev, level: null }));
                 }}
               >
                 <option value="">Select Level</option>
@@ -1009,6 +1044,7 @@ function SOCreate() {
                   </option>
                 ))}
               </select>
+              {errors.level && <div className="mod-form-error">{errors.level}</div>}
             </div>
           </div>
 
@@ -1250,6 +1286,45 @@ function SOCreate() {
                 </div>
               </div>
             )}
+          </div>
+
+          {/* Submitter Contact Details */}
+          <div className="fsec" style={{ marginTop: 28, borderTop: "1px solid var(--border-color)", paddingTop: 20 }}>
+            <div className="fsec-title" style={{ fontSize: 13, borderBottom: "none", marginBottom: 12, fontWeight: 700, color: "var(--text-main)" }}>
+              Submitter Contact Details
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
+              <div className="mod-form-group" style={{ marginBottom: 0 }}>
+                <label className="mod-form-label">Observer Name</label>
+                <input
+                  type="text"
+                  className="mod-form-input"
+                  value={userContact.name}
+                  readOnly
+                  style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                />
+              </div>
+              <div className="mod-form-group" style={{ marginBottom: 0 }}>
+                <label className="mod-form-label">Email Address</label>
+                <input
+                  type="text"
+                  className="mod-form-input"
+                  value={userContact.email || "—"}
+                  readOnly
+                  style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                />
+              </div>
+              <div className="mod-form-group" style={{ marginBottom: 0 }}>
+                <label className="mod-form-label">Contact Number</label>
+                <input
+                  type="text"
+                  className="mod-form-input"
+                  value={userContact.phone || "—"}
+                  readOnly
+                  style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                />
+              </div>
+            </div>
           </div>
 
           {/* Form Actions */}

@@ -198,7 +198,8 @@ export default function OTP() {
           id: response.id || tempUser.user_id,
           username: response.username || tempUser.username,
           role: response.userType || tempUser.userType, // UserType is the role
-          name: response.username || tempUser.username,
+          name: response.employeeName || response.name || response.username || tempUser.username,
+          employeeName: response.employeeName || response.name || response.username || tempUser.username,
           typeId: response.typeId || tempUser.typeId,
           departId: response.departId ?? tempUser.departId ?? null,
           subContId: response.subContId ?? tempUser.subContId ?? null,
@@ -207,6 +208,9 @@ export default function OTP() {
           companyName: response.companyName || tempUser.companyName || null,
           company_name: response.companyName || tempUser.companyName || null,
           obserId: response.obserId ?? tempUser.obserId ?? null,
+          email: response.email || tempUser.email || (['superadmin', 'admin'].includes(String(response.userType || tempUser.userType || '').toLowerCase()) ? 'superadmin@safesiteworks.com' : ""),
+          phone: response.phonenumber || response.phone || tempUser.phonenumber || "",
+          phonenumber: response.phonenumber || response.phone || tempUser.phonenumber || "",
           moduleAccess: response.moduleAccess || tempUser?.moduleAccess || "permit-to-work,incident-management,safety-observations,safety-inspection,spot-checks",
         };
         localStorage.setItem("user", JSON.stringify(activeUser));

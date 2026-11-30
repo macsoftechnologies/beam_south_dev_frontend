@@ -6,6 +6,7 @@ import { generateIncidentStatsPdf } from "../utils/incidentStatsPdfGenerator";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import "./IMDashboard.css";
 import BodyMap from "../../../components/BodyMap/BodyMap";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 
 /* ── Icons ── */
 const Icons = {
@@ -580,6 +581,10 @@ export default function IMDashboard() {
   const [selectedBuildings, setSelectedBuildings] = useState([]);
   const [selectedContractors, setSelectedContractors] = useState([]);
   const [selectedDateRange, setSelectedDateRange] = useState('13m');
+  const [tableCategoryFilter, setTableCategoryFilter] = useState([]);
+  const [tableSeverityFilter, setTableSeverityFilter] = useState([]);
+  const [tableStageFilter, setTableStageFilter] = useState([]);
+  const [tableContractorFilter, setTableContractorFilter] = useState([]);
   const [startDate, setStartDate] = useState(() => getDateRangeBounds('13m').startDate);
   const [endDate, setEndDate] = useState(() => getDateRangeBounds('13m').endDate);
   const tableRef = useRef(null);
@@ -1004,9 +1009,55 @@ export default function IMDashboard() {
         if (cat !== selectedCategory) return false;
       }
 
+      // Table Category Multi-select Filter
+      if (tableCategoryFilter.length > 0) {
+        const cat = resolveHeadsUpCategory(r.categories || r.category || r.classification || r.type);
+        if (!tableCategoryFilter.includes(cat)) return false;
+      }
+
+      // Table Severity Multi-select Filter
+      if (tableSeverityFilter.length > 0) {
+        const s = String(r.actualSeverity || r.potentialSeverity || r.severity || '').toLowerCase();
+        let sev = 'LOW';
+        if (s.includes('crit') || s === '4' || s === '5') sev = 'CRITICAL';
+        else if (s.includes('high') || s === '3') sev = 'HIGH';
+        else if (s.includes('med') || s === '2') sev = 'MEDIUM';
+        if (!tableSeverityFilter.includes(sev)) return false;
+      }
+
+      // Table Stage Multi-select Filter
+      if (tableStageFilter.length > 0) {
+        const isClosed = r.status === 'closed' || r.status === 'Closed' || r.pipeline === 'Closed' || r.stage === 'CLOSED';
+        const logs = r.reopenLogs || r.reopenedLogs || r.reopenHistory || [];
+        const isReopened = !isClosed && (r.reopened || r.isReopened || logs.length > 0 || r.stage === 'REOPENED');
+        const rawStage = r.pipeline || r.stage || 'Heads-Up';
+
+        const matchesAnyStage = tableStageFilter.some(sf => {
+          if (sf === 'OPEN') return !isClosed;
+          if (sf === 'CLOSED') return isClosed;
+          if (sf === 'REOPENED') return isReopened;
+          if (sf === 'HEADS_UP') return !isClosed && (rawStage === 'HEADS_UP' || rawStage === 'Heads-Up');
+          if (sf === 'INITIAL_REPORT') return !isClosed && (rawStage === 'INITIAL_REPORT' || rawStage === 'INITIAL' || rawStage === 'Initial');
+          if (sf === 'INVESTIGATION') return !isClosed && (rawStage === 'INVESTIGATION' || rawStage === 'Investigation');
+          return rawStage.toUpperCase() === sf.toUpperCase();
+        });
+        if (!matchesAnyStage) return false;
+      }
+
+      // Table Contractor Multi-select Filter
+      if (tableContractorFilter.length > 0) {
+        const cName = String(r.contractorsInvolved || r.contractor || "Unassigned").trim();
+        const matchesContractor = tableContractorFilter.some(selectedC => {
+          return cName.toLowerCase() === selectedC.toLowerCase() ||
+                 cName.toLowerCase().includes(selectedC.toLowerCase()) ||
+                 selectedC.toLowerCase().includes(cName.toLowerCase());
+        });
+        if (!matchesContractor) return false;
+      }
+
       return true;
     });
-  }, [displayedIncidents, stageFilter, selectedCategory, selectedBodyPart]);
+  }, [displayedIncidents, stageFilter, selectedCategory, selectedBodyPart, tableCategoryFilter, tableSeverityFilter, tableStageFilter, tableContractorFilter]);
 
   /* Generate and Download PDF Stats */
   const handleDownloadPdf = async () => {
@@ -1468,26 +1519,6 @@ export default function IMDashboard() {
                 Clear Stage
               </button>
             )}
-            <select
-              value={
-                stageFilter === 'Heads-Up' ? 'HEADS_UP' :
-                stageFilter === 'Initial' ? 'INITIAL_REPORT' :
-                stageFilter === 'Investigation' ? 'INVESTIGATION' :
-                stageFilter === 'Closed' ? 'CLOSED' :
-                stageFilter === 'active' ? 'OPEN' :
-                stageFilter === '' ? 'all' : stageFilter
-              }
-              onChange={e => setStageFilter(e.target.value)}
-              style={{ padding: '7px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '12px', background: 'var(--bg-card)', color: 'var(--text-main)', height: '32px' }}
-            >
-              <option value="all">All</option>
-              <option value="OPEN">Open</option>
-              <option value="HEADS_UP">Heads-Up (1h)</option>
-              <option value="INITIAL_REPORT">Initial Report (24h)</option>
-              <option value="INVESTIGATION">Investigation (7d)</option>
-              <option value="CLOSED">Closed</option>
-              <option value="REOPENED">Reopened</option>
-            </select>
           </div>
         </div>
         <div className="table-wrap">
@@ -1498,12 +1529,84 @@ export default function IMDashboard() {
               <thead>
                 <tr>
                   <th>Ref.No</th>
+                  <th>Title</th>
                   <th>Date</th>
                   <th>Incident Category</th>
                   <th>Injured Body Parts</th>
                   <th>Severity</th>
                   <th>Stage</th>
                   <th>Contractor</th>
+                </tr>
+                <tr style={{ background: "var(--bg-card)" }}>
+                  <th></th>
+                  <th></th>
+                  <th></th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={HEADS_UP_INCIDENT_CATEGORIES.map(c => ({ label: c, value: c }))}
+                      selected={tableCategoryFilter}
+                      onChange={setTableCategoryFilter}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th></th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={[
+                        { label: "Critical", value: "CRITICAL" },
+                        { label: "High", value: "HIGH" },
+                        { label: "Medium", value: "MEDIUM" },
+                        { label: "Low", value: "LOW" },
+                      ]}
+                      selected={tableSeverityFilter}
+                      onChange={setTableSeverityFilter}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <TableMultiSelectFilter
+                      options={[
+                        { label: "Open", value: "OPEN" },
+                        { label: "Heads-Up (1h)", value: "HEADS_UP" },
+                        { label: "Initial Report (24h)", value: "INITIAL_REPORT" },
+                        { label: "Investigation (7d)", value: "INVESTIGATION" },
+                        { label: "Closed", value: "CLOSED" },
+                        { label: "Reopened", value: "REOPENED" }
+                      ]}
+                      selected={tableStageFilter}
+                      onChange={setTableStageFilter}
+                      placeholder="All"
+                    />
+                  </th>
+                  <th>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <TableMultiSelectFilter
+                          options={contractorOptions}
+                          selected={tableContractorFilter}
+                          onChange={setTableContractorFilter}
+                          placeholder="All"
+                          align="right"
+                        />
+                      </div>
+                      {(tableCategoryFilter.length > 0 || tableSeverityFilter.length > 0 || tableStageFilter.length > 0 || tableContractorFilter.length > 0) && (
+                        <button
+                          type="button"
+                          className="mod-btn-outline"
+                          style={{ padding: "2px 8px", fontSize: "11px", height: "26px", whiteSpace: "nowrap" }}
+                          title="Clear table filters"
+                          onClick={() => {
+                            setTableCategoryFilter([]);
+                            setTableSeverityFilter([]);
+                            setTableStageFilter([]);
+                            setTableContractorFilter([]);
+                          }}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -1521,6 +1624,9 @@ export default function IMDashboard() {
                   return (
                     <tr key={r.id || Math.random()} style={{ cursor: 'pointer' }} onClick={() => navigate(`/incident-management/details/${r.id}`)}>
                       <td className="code">{r.caseNumber || (r.id ? `INC-2026-${String(r.id).padStart(4, '0')}` : '—')}</td>
+                      <td style={{ fontWeight: 600, maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.title || ''}>
+                        {r.title || '—'}
+                      </td>
                       <td style={{ whiteSpace: 'nowrap' }}>{formatDateStr(r.incidentDate || r.date || r.createdAt)}</td>
                       <td>{resolveHeadsUpCategory(r.categories || r.category || r.classification || r.type)}</td>
                       <td>
@@ -1571,7 +1677,7 @@ export default function IMDashboard() {
                     </tr>
                   );
                 }) : (
-                  <tr><td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No incidents match the criteria.</td></tr>
+                  <tr><td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No incidents match the criteria.</td></tr>
                 )}
               </tbody>
             </table>

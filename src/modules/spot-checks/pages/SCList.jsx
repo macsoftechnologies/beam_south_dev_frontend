@@ -452,9 +452,14 @@ export default function SCList() {
                                 fontWeight: 600,
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '3px'
+                                gap: '3px',
+                                cursor: 'pointer'
                               }}
-                              title="Linked Safety Observation"
+                              title="View Safety Observation Details"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/safety-observations/details/${r.safetyIssueRef}`);
+                              }}
                             >
                               <i className="ti ti-eye" style={{ fontSize: '10px' }}></i> {r.safetyIssueRef}
                             </span>
@@ -468,6 +473,11 @@ export default function SCList() {
                       </td>
                       <td style={{ maxWidth: 200 }}>
                         <ContractorBadge name={r.companyInvolved || "-"} contractorsList={contractorsList} size={24} />
+                        {r.subContractor && (
+                          <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
+                            Sub: {r.subContractor}
+                          </div>
+                        )}
                       </td>
                       <td>{r.inspectorName || r.createdByUserName || "-"}</td>
                       <td>{formatDate(r.date || r.createdTime)}</td>

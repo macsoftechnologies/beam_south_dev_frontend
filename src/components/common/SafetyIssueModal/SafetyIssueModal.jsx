@@ -149,9 +149,9 @@ export const SAFETY_SUBCATEGORIES = {
 export function getSubcategoriesForCategory(categoryName) {
   if (!categoryName) return ["Please Fill"];
   const clean = String(categoryName).trim();
-  
+
   if (SAFETY_SUBCATEGORIES[clean]) return SAFETY_SUBCATEGORIES[clean];
-  
+
   const numMatch = clean.match(/^(\d+)\./);
   if (numMatch) {
     const num = numMatch[1];
@@ -169,6 +169,30 @@ export function getSubcategoriesForCategory(categoryName) {
   return ["20.1 Please Fill"];
 }
 
+export const getFileAttachmentInfo = (p) => {
+  if (!p) return { isDoc: false, type: "FILE", name: "File", color: "#64748b", bg: "#f1f5f9", border: "#e2e8f0" };
+  const rawUrl = typeof p === "object" ? (p.name || p.data || p.url || "") : String(p);
+  const lower = rawUrl.toLowerCase();
+  const name = (typeof p === "object" && p.name) ? p.name : (rawUrl.split("/").pop().split("\\").pop()?.split("?")[0] || rawUrl);
+
+  if (lower.includes(".pdf") || lower.includes("application/pdf")) {
+    return { isDoc: true, type: "PDF", name, color: "#dc2626", bg: "#fef2f2", border: "#fecaca" };
+  }
+  if (lower.includes(".pptx") || lower.includes(".ppt") || lower.includes("presentationml") || lower.includes("powerpoint")) {
+    return { isDoc: true, type: "PPT", name, color: "#ea580c", bg: "#fff7ed", border: "#fed7aa" };
+  }
+  if (lower.includes(".docx") || lower.includes(".doc") || lower.includes("wordprocessingml") || lower.includes("msword")) {
+    return { isDoc: true, type: "DOC", name, color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" };
+  }
+  if (lower.includes(".xlsx") || lower.includes(".xls") || lower.includes("spreadsheetml") || lower.includes("excel") || lower.includes(".csv")) {
+    return { isDoc: true, type: "EXCEL", name, color: "#16a34a", bg: "#f0fdf4", border: "#bbf7d0" };
+  }
+  if (lower.includes(".txt") || lower.includes("text/plain")) {
+    return { isDoc: true, type: "TXT", name, color: "#475569", bg: "#f8fafc", border: "#e2e8f0" };
+  }
+  return { isDoc: false, type: "IMG", name, color: "#3b82f6", bg: "#f8fafc", border: "#e2e8f0" };
+};
+
 export default function SafetyIssueModal({
   open,
   onClose,
@@ -180,8 +204,10 @@ export default function SafetyIssueModal({
   initialObservationType,
   disablePositive,
   disableNeedsAttention,
-  onObservationCreated
+  onObservationCreated,
+  projectName = "M3SOUTH"
 }) {
+  const effectiveProjectName = projectName || initialLocation?.projectName || "M3SOUTH";
   const fileInputRef = useRef(null);
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -205,6 +231,7 @@ export default function SafetyIssueModal({
   const [safetySubcategory, setSafetySubcategory] = useState("");
   const [customOtherText, setCustomOtherText] = useState("");
   const [contractorInvolved, setContractorInvolved] = useState(initialContractor || "");
+  const [subContractor, setSubContractor] = useState("");
   const [occurrenceDate, setOccurrenceDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [occurrenceTime, setOccurrenceTime] = useState(() => new Date().toTimeString().split(' ')[0].substring(0, 5));
   const [observationType, setObservationType] = useState(initialObservationType || "");
@@ -250,7 +277,6 @@ export default function SafetyIssueModal({
   useEffect(() => {
     if (open) {
       setSubjectInput(subject || "");
-      setSafetySubcategory(isOtherCategory ? "" : (availableSubcategories[0] || ""));
       setCustomOtherText("");
       let resolvedType = initialObservationType;
       if (isPositiveDisabled) {
@@ -261,11 +287,13 @@ export default function SafetyIssueModal({
         resolvedType = color === "green" ? "POSITIVE" : "NEEDS_ATTENTION";
       }
       setObservationType(resolvedType);
+      setSafetySubcategory(resolvedType === "POSITIVE" ? "" : (isOtherCategory ? "" : (availableSubcategories[0] || "")));
       setNatureOfFinding(resolvedType === "POSITIVE" ? "GOOD_PRACTICE" : "UNSAFE_CONDITION");
       setRiskLevel(color === "red" ? "HIGH" : (color === "green" ? "LOW" : "MEDIUM"));
       setDescription("");
       setDeadline("");
       setContractorInvolved(initialContractor || "");
+      setSubContractor("");
       if (initialLocation) {
         setBuilding(initialLocation.building || "");
         setLevel(initialLocation.level || "");
@@ -344,7 +372,7 @@ export default function SafetyIssueModal({
   }, [contractorInvolved, contractorsList]);
 
   const levels = building ? floorsList.filter(f => String(f.build_id) === String(building)).map(f => f.floor_name) : [];
-  
+
   const selectedPdf = useMemo(() => {
     if (!building || !level) return "";
     const dbBuilding = buildingsList.find(b => String(b.build_id || b.id) === String(building));
@@ -357,7 +385,7 @@ export default function SafetyIssueModal({
     if (!pdfsForBuilding) return "";
     if (pdfsForBuilding[level]) return pdfsForBuilding[level];
     const levelLower = level.toLowerCase().trim();
-    const foundKey = Object.keys(pdfsForBuilding).find(k => 
+    const foundKey = Object.keys(pdfsForBuilding).find(k =>
       k.toLowerCase().trim().includes(levelLower) || levelLower.includes(k.toLowerCase().trim())
     );
     return foundKey ? pdfsForBuilding[foundKey] : "";
@@ -516,7 +544,7 @@ export default function SafetyIssueModal({
     setPhotoFiles((prev) => prev.filter((_, i) => i !== idx));
     setPhotoPreviews((prev) => prev.filter((_, i) => i !== idx));
   };
-  
+
   useEffect(() => {
     if (open) {
       document.body.classList.add('si-right-modal-open');
@@ -544,6 +572,11 @@ export default function SafetyIssueModal({
       return;
     }
 
+    if (!contractorInvolved || !String(contractorInvolved).trim()) {
+      alert("Please select a contractor to assign.");
+      return;
+    }
+
     if (observationType === "NEEDS_ATTENTION" && !description && !safetySubcategory) {
       alert("Please provide a description or select a subcategory for this safety observation.");
       return;
@@ -554,26 +587,43 @@ export default function SafetyIssueModal({
       return;
     }
 
+    if (!building) {
+      alert("Please select a Location / Building.");
+      return;
+    }
+
+    if (!level) {
+      alert("Please select a Floor / Level.");
+      return;
+    }
+
+    if (!specificLocation || !specificLocation.trim()) {
+      alert("Please select at least one room / specific location.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const dbBuilding = buildingsList.find(b => String(b.build_id || b.id) === String(building));
       const bName = dbBuilding ? dbBuilding.building_name : "";
 
-      const selectedCont = contractorsList.find(c => 
-        String(c.id || c.contractor_id) === String(contractorInvolved) || 
-        c.subContractorName === contractorInvolved || 
-        c.company_name === contractorInvolved || 
+      const selectedCont = contractorsList.find(c =>
+        String(c.id || c.contractor_id) === String(contractorInvolved) ||
+        c.subContractorName === contractorInvolved ||
+        c.company_name === contractorInvolved ||
         c.name === contractorInvolved
       );
-      const contractorName = selectedCont 
-        ? (selectedCont.subContractorName || selectedCont.company_name || selectedCont.contractor_name || selectedCont.name || contractorInvolved) 
+      const contractorName = selectedCont
+        ? (selectedCont.subContractorName || selectedCont.company_name || selectedCont.contractor_name || selectedCont.name || contractorInvolved)
         : contractorInvolved;
       const contractorId = selectedCont ? (selectedCont.id || selectedCont.contractor_id) : undefined;
 
       const isOtherSelection = safetySubcategory?.includes("Please Fill") || safetySubcategory?.toLowerCase().includes("other") || (subject || "").toLowerCase().includes("other");
-      const effectiveSubcategory = isOtherSelection && customOtherText.trim()
-        ? `20.1 ${customOtherText.trim()}`
-        : safetySubcategory;
+      const effectiveSubcategory = observationType === "POSITIVE"
+        ? ""
+        : (isOtherSelection && customOtherText.trim()
+          ? `20.1 ${customOtherText.trim()}`
+          : safetySubcategory);
 
       const formData = new FormData();
       formData.append("observationType", observationType);
@@ -582,8 +632,9 @@ export default function SafetyIssueModal({
       formData.append("safetyCategory", subject || "General");
       formData.append("subcategory", effectiveSubcategory || "");
       formData.append("riskLevel", riskLevel);
-      formData.append("description", description || `${subject}: ${effectiveSubcategory || 'Unsafe condition identified'}`);
-      
+      formData.append("description", description || (observationType === "POSITIVE" ? `${subject || 'Safety Observation'}: Good Practice` : `${subject}: ${effectiveSubcategory || 'Unsafe condition identified'}`));
+      formData.append("projectName", effectiveProjectName);
+
       if (building) formData.append("buildingId", building);
       if (bName) formData.append("buildingName", bName);
       if (level) formData.append("floorLevel", level);
@@ -591,6 +642,7 @@ export default function SafetyIssueModal({
       if (locationMapImage) formData.append("locationMapImage", locationMapImage);
       if (contractorId) formData.append("assignedContractorId", contractorId);
       if (contractorName) formData.append("assignedContractorName", contractorName);
+      if (subContractor) formData.append("subContractor", subContractor.trim());
       if (occurrenceDate) formData.append("observationDate", occurrenceDate);
       if (occurrenceTime) formData.append("observationTime", occurrenceTime);
       if (deadline) formData.append("deadline", deadline);
@@ -654,6 +706,8 @@ export default function SafetyIssueModal({
                   if (isPositiveDisabled) return;
                   setObservationType("POSITIVE");
                   setNatureOfFinding("GOOD_PRACTICE");
+                  setSafetySubcategory("");
+                  setCustomOtherText("");
                 }}
                 title={
                   isPositiveDisabled
@@ -673,13 +727,13 @@ export default function SafetyIssueModal({
                   background: isPositiveDisabled
                     ? "#f8fafc"
                     : observationType === "POSITIVE"
-                    ? "rgba(123,190,151,0.12)"
-                    : "transparent",
+                      ? "rgba(123,190,151,0.12)"
+                      : "transparent",
                   color: isPositiveDisabled
                     ? "#94a3b8"
                     : observationType === "POSITIVE"
-                    ? "#2D7A4F"
-                    : "var(--text-muted, #64748b)",
+                      ? "#2D7A4F"
+                      : "var(--text-muted, #64748b)",
                   cursor: isPositiveDisabled ? "not-allowed" : "pointer",
                   opacity: isPositiveDisabled ? 0.6 : 1,
                   fontSize: 13,
@@ -714,6 +768,9 @@ export default function SafetyIssueModal({
                   if (isNeedsAttentionDisabled) return;
                   setObservationType("NEEDS_ATTENTION");
                   setNatureOfFinding("UNSAFE_CONDITION");
+                  if (!safetySubcategory) {
+                    setSafetySubcategory(isOtherCategory ? "" : (availableSubcategories[0] || ""));
+                  }
                 }}
                 title={
                   isNeedsAttentionDisabled
@@ -733,13 +790,13 @@ export default function SafetyIssueModal({
                   background: isNeedsAttentionDisabled
                     ? "#f8fafc"
                     : observationType === "NEEDS_ATTENTION"
-                    ? "rgba(227,43,80,0.10)"
-                    : "transparent",
+                      ? "rgba(227,43,80,0.10)"
+                      : "transparent",
                   color: isNeedsAttentionDisabled
                     ? "#94a3b8"
                     : observationType === "NEEDS_ATTENTION"
-                    ? "#E32B50"
-                    : "var(--text-muted, #64748b)",
+                      ? "#E32B50"
+                      : "var(--text-muted, #64748b)",
                   cursor: isNeedsAttentionDisabled ? "not-allowed" : "pointer",
                   opacity: isNeedsAttentionDisabled ? 0.6 : 1,
                   fontSize: 13,
@@ -798,6 +855,12 @@ export default function SafetyIssueModal({
                 className="sim-input grey-bg"
                 value={occurrenceDate}
                 onChange={(e) => setOccurrenceDate(e.target.value)}
+                onClick={(e) => {
+                  try {
+                    e.target.showPicker();
+                  } catch (_) { }
+                }}
+                style={{ cursor: "pointer" }}
               />
             </div>
             <input
@@ -805,6 +868,12 @@ export default function SafetyIssueModal({
               className="sim-input time-input grey-bg"
               value={occurrenceTime}
               onChange={(e) => setOccurrenceTime(e.target.value)}
+              onClick={(e) => {
+                try {
+                  e.target.showPicker();
+                } catch (_) { }
+              }}
+              style={{ cursor: "pointer" }}
             />
           </div>
         </div>
@@ -890,7 +959,7 @@ export default function SafetyIssueModal({
 
         {/* ── Assign to Contractor ── */}
         <div className="sim-row">
-          <label className="sim-label">Assign to Contractor</label>
+          <label className="sim-label">Assign to Contractor <span className="sim-req">*</span></label>
           <div className="sim-input-wrap">
             <select
               className="sim-input"
@@ -905,6 +974,20 @@ export default function SafetyIssueModal({
                 );
               })}
             </select>
+          </div>
+        </div>
+
+        {/* ── Sub Contractor ── */}
+        <div className="sim-row">
+          <label className="sim-label">Sub Contractor <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 400 }}>(Optional)</span></label>
+          <div className="sim-input-wrap">
+            <input
+              type="text"
+              className="sim-input"
+              placeholder="e.g. Subcontractor company name"
+              value={subContractor}
+              onChange={(e) => setSubContractor(e.target.value)}
+            />
           </div>
         </div>
 
@@ -924,7 +1007,7 @@ export default function SafetyIssueModal({
 
         {/* ── Location / Building ── */}
         <div className="sim-row">
-          <label className="sim-label">Location / Building</label>
+          <label className="sim-label">Location / Building <span className="sim-req">*</span></label>
           <div className="sim-input-wrap">
             <select
               className="sim-input"
@@ -946,7 +1029,7 @@ export default function SafetyIssueModal({
 
         {/* ── Floor / Level ── */}
         <div className="sim-row">
-          <label className="sim-label">Floor / Level</label>
+          <label className="sim-label">Floor / Level <span className="sim-req">*</span></label>
           <div className="sim-input-wrap">
             <select
               className="sim-input"
@@ -981,7 +1064,7 @@ export default function SafetyIssueModal({
               />
             </div>
           )}
-          <label className="sim-label" style={{ marginBottom: "8px" }}>Specific Location / Rooms (Auto-filled from drawing)</label>
+          <label className="sim-label" style={{ marginBottom: "8px" }}>Specific Location / Rooms (Auto-filled from drawing) <span className="sim-req">*</span></label>
           <div className="sim-input-wrap" style={{ width: "100%" }}>
             <input
               type="text"
@@ -1002,6 +1085,12 @@ export default function SafetyIssueModal({
               className="sim-input grey-bg"
               value={deadline}
               onChange={(e) => setDeadline(e.target.value)}
+              onClick={(e) => {
+                try {
+                  e.target.showPicker();
+                } catch (_) { }
+              }}
+              style={{ cursor: "pointer" }}
             />
           </div>
         </div>
@@ -1064,7 +1153,7 @@ export default function SafetyIssueModal({
               </button>
             </div>
 
-            <input type="file" ref={fileInputRef} multiple accept="image/*,.pdf" style={{ display: "none" }} onChange={handleFileSelect} />
+            <input type="file" ref={fileInputRef} multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv" style={{ display: "none" }} onChange={handleFileSelect} />
 
             {isCameraActive && (
               <div style={{ marginTop: 12 }}>
@@ -1088,34 +1177,88 @@ export default function SafetyIssueModal({
 
             {photoPreviews.length > 0 && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-                {photoPreviews.map((src, idx) => (
-                  <div key={idx} style={{ position: "relative", width: 72, height: 72, borderRadius: 7, overflow: "hidden", border: "1px solid var(--border-light, #cbd5e1)" }}>
-                    <img src={src} alt="thumbnail" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                    <button
-                      type="button"
-                      onClick={() => removePhoto(idx)}
+                {photoPreviews.map((src, idx) => {
+                  const fileObj = photoFiles[idx];
+                  const docInfo = getFileAttachmentInfo(fileObj || src);
+                  const showAsDoc = docInfo.isDoc;
+                  return (
+                    <div
+                      key={idx}
                       style={{
-                        position: "absolute",
-                        top: 2,
-                        right: 2,
-                        width: 18,
-                        height: 18,
-                        borderRadius: "50%",
-                        border: "none",
-                        background: "rgba(0,0,0,0.6)",
-                        color: "#fff",
-                        fontSize: 12,
-                        lineHeight: 1,
-                        cursor: "pointer",
+                        position: "relative",
+                        width: 72,
+                        height: 72,
+                        borderRadius: 7,
+                        overflow: "hidden",
+                        border: "1px solid var(--border-light, #cbd5e1)",
+                        background: showAsDoc ? (docInfo.bg || "#f8fafc") : "#f8fafc",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                       }}
+                      title={docInfo.name}
                     >
-                      &times;
-                    </button>
-                  </div>
-                ))}
+                      {showAsDoc ? (
+                        <div style={{ textAlign: "center", width: "100%", padding: 4, boxSizing: "border-box" }}>
+                          <span
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 700,
+                              padding: "2px 4px",
+                              borderRadius: 3,
+                              background: docInfo.color || "#ef4444",
+                              color: "#fff",
+                              display: "inline-block",
+                            }}
+                          >
+                            {docInfo.type}
+                          </span>
+                          <div
+                            style={{
+                              fontSize: 8,
+                              color: "#334155",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              marginTop: 3,
+                              maxWidth: "100%",
+                              padding: "0 2px",
+                            }}
+                          >
+                            {docInfo.name}
+                          </div>
+                        </div>
+                      ) : (
+                        <img src={src} alt="thumbnail" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(idx)}
+                        title="Remove file"
+                        style={{
+                          position: "absolute",
+                          top: 2,
+                          right: 2,
+                          width: 18,
+                          height: 18,
+                          borderRadius: "50%",
+                          border: "none",
+                          background: "rgba(0,0,0,0.6)",
+                          color: "#fff",
+                          fontSize: 12,
+                          lineHeight: 1,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          zIndex: 5,
+                        }}
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

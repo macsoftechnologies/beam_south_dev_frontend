@@ -6,6 +6,27 @@ import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import Swal from "sweetalert2";
 import "./SCView.css";
 
+const resolveLocationMapUrl = (raw) => {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+
+  const envBase = (
+    import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_URL ||
+    ''
+  ).replace(/\/+$/, '');
+
+  const clean = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (clean.startsWith('location-maps/') || clean.startsWith('uploads/location-maps/')) {
+    return `${envBase}/${clean}`;
+  }
+  const filename = clean.split('/').pop() || clean;
+  return `${envBase}/location-maps/${filename}`;
+};
+
 export default function SCView() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -200,6 +221,12 @@ export default function SCView() {
                   <span>{spotCheck.companyInvolved}</span>
                 </span>
               )}
+              {spotCheck.subContractor && (
+                <span className="scview-meta-chip">
+                  <i className="ti ti-briefcase"></i>
+                  <span>Sub: {spotCheck.subContractor}</span>
+                </span>
+              )}
               {(spotCheck.date || spotCheck.time) && (
                 <span className="scview-meta-chip">
                   <i className="ti ti-calendar"></i>
@@ -256,6 +283,12 @@ export default function SCView() {
                 <span className="sc-meta-label">Contractor Involved:</span>
                 <span className="sc-meta-value" style={{ color: "#0284c7" }}>{spotCheck.companyInvolved || "-"}</span>
               </div>
+              {spotCheck.subContractor && (
+                <div className="sc-meta-item">
+                  <span className="sc-meta-label">Sub Contractor:</span>
+                  <span className="sc-meta-value" style={{ fontWeight: 600 }}>{spotCheck.subContractor}</span>
+                </div>
+              )}
               <div className="sc-meta-item">
                 <span className="sc-meta-label">Permit ID (PTW):</span>
                 <span className="sc-meta-value">{spotCheck.permitId || "N/A"}</span>
@@ -297,7 +330,24 @@ export default function SCView() {
                 <span className="sc-meta-label">Safety Issue Created:</span>
                 <span className="sc-meta-value">
                   {spotCheck.safetyIssueCreated === 'Yes' ? (
-                    <span className="sc-badge sc-badge-danger">Yes ({spotCheck.safetyIssueRef || "Logged"})</span>
+                    <span
+                      className="sc-badge sc-badge-danger"
+                      style={{
+                        cursor: spotCheck.safetyIssueRef ? "pointer" : "default",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4
+                      }}
+                      title={spotCheck.safetyIssueRef ? "View Safety Observation Details" : ""}
+                      onClick={() => {
+                        if (spotCheck.safetyIssueRef) {
+                          navigate(`/safety-observations/details/${spotCheck.safetyIssueRef}`);
+                        }
+                      }}
+                    >
+                      Yes ({spotCheck.safetyIssueRef || "Logged"})
+                      {spotCheck.safetyIssueRef && <i className="ti ti-external-link" style={{ fontSize: 10 }}></i>}
+                    </span>
                   ) : (
                     <span className="sc-badge sc-badge-neutral">No</span>
                   )}
@@ -318,6 +368,49 @@ export default function SCView() {
             </div>
           </div>
         </div>
+
+        {/* Location Floor Map Snapshot (matching exportable PDF) */}
+        {spotCheck.locationMapImage && (
+          <div className="scview-card" style={{ marginBottom: "20px", overflow: "hidden", padding: 0 }}>
+            <div className="sc-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 18px", borderBottom: "1px solid var(--border-color, #e2e8f0)", background: "var(--bg-card, #ffffff)" }}>
+              <div className="sc-card-header-left" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#16a34a", display: "inline-block" }}></span>
+                <span style={{ fontWeight: 700, fontSize: "14px", color: "var(--text-main, #1e293b)" }}>
+                  Location Floor Map &bull; {spotCheck.buildingName || "Building"} {spotCheck.floorLevel ? `(${spotCheck.floorLevel})` : ""}
+                </span>
+              </div>
+              <span style={{ fontSize: "12px", color: "var(--text-muted, #64748b)", fontWeight: 600 }}>
+                {spotCheck.location || (Array.isArray(spotCheck.selectedRooms) ? spotCheck.selectedRooms.join(", ") : "Work Area Layout")}
+              </span>
+            </div>
+            <div className="sc-card-body" style={{ padding: "14px", background: "var(--bg-card-subtle, #f8fafc)" }}>
+              <div
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid var(--border-color, #cbd5e1)",
+                  borderRadius: "6px",
+                  overflow: "hidden",
+                  width: "100%",
+                  cursor: "pointer",
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center"
+                }}
+                onClick={() => setSelectedPreviewImage(resolveLocationMapUrl(spotCheck.locationMapImage))}
+                title="Click to expand / view full size"
+              >
+                <img
+                  src={resolveLocationMapUrl(spotCheck.locationMapImage)}
+                  alt="Location Floor Map"
+                  style={{ width: "100%", maxHeight: "520px", objectFit: "contain", display: "block" }}
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ── Section 1: Permit To Work (PTW) & Controls ── */}
         <div className="scview-card">
@@ -359,44 +452,44 @@ export default function SCView() {
               <table className="sc-table">
                 <thead>
                   <tr>
-                    
+
                     <th></th>
                     <th style={{ width: "100px", textAlign: "center" }}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    
+
                     <td><b>a.</b> Work stopped if RAMS / PTW requirements are not valid or not followed?</td>
                     <td style={{ textAlign: "center" }}>{renderBadge(spotCheck.chk1_2)}</td>
                   </tr>
                   <tr>
-                    
+
                     <td><b>b.</b> Controls specified on the Permit to Work implemented effectively?</td>
                     <td style={{ textAlign: "center" }}>{renderBadge(spotCheck.chk1_3)}</td>
                   </tr>
                   <tr>
-                    
+
                     <td><b>c.</b> Work area is clean and free of combustible materials?</td>
                     <td style={{ textAlign: "center" }}>{renderBadge(spotCheck.chk1_4)}</td>
                   </tr>
                   <tr>
-                    
+
                     <td><b>d.</b> Combustible materials properly shielded / fire blanket used?</td>
                     <td style={{ textAlign: "center" }}>{renderBadge(spotCheck.chk1_5)}</td>
                   </tr>
                   <tr>
-                    
+
                     <td><b>e.</b> Continuous fire watch required and present at all times?</td>
                     <td style={{ textAlign: "center" }}>{renderBadge(spotCheck.chk1_6)}</td>
                   </tr>
                   <tr>
-                    
+
                     <td><b>f.</b> Appropriate fire extinguisher available immediately at the work point?</td>
                     <td style={{ textAlign: "center" }}>{renderBadge(spotCheck.chk1_7)}</td>
                   </tr>
                   <tr>
-                    
+
                     <td><b>g.</b> 60-minute post-work fire check arranged and documented?</td>
                     <td style={{ textAlign: "center" }}>{renderBadge(spotCheck.chk1_8)}</td>
                   </tr>
@@ -514,10 +607,10 @@ export default function SCView() {
                               alignItems: "center",
                               gap: 4
                             }}
-                            title={spotCheck.safetyIssueRef.startsWith("SO") ? "View in Safety Observations" : ""}
+                            title={spotCheck.safetyIssueRef.startsWith("SO") ? "View Safety Observation Details" : ""}
                             onClick={() => {
                               if (spotCheck.safetyIssueRef.startsWith("SO")) {
-                                navigate(`/safety-observations/list?search=${spotCheck.safetyIssueRef}`);
+                                navigate(`/safety-observations/details/${spotCheck.safetyIssueRef}`);
                               }
                             }}
                           >

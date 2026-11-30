@@ -504,33 +504,18 @@ export default function SCList() {
             <thead>
               <tr>
                 <th>Reference</th>
-                <th>Compliance</th>
                 <th>Activity / Task</th>
                 <th>Building / Level</th>
                 <th>Location</th>
                 <th>Company Involved</th>
                 <th>Inspector</th>
                 <th>Date</th>
-                <th style={{ textAlign: "center" }}>Actions</th>
+                <th style={{ minWidth: 140, width: 140, position: "sticky", right: 120, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>Compliance</th>
+                <th style={{ minWidth: 120, width: 120, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)" }}>Actions</th>
               </tr>
               <tr style={{ background: "var(--bg-card, #fff)" }}>
                 <th></th>
-                <th>
-                  <TableMultiSelectFilter
-                    options={complianceOptions}
-                    selected={Array.isArray(filter.compliance) ? filter.compliance : (filter.compliance ? [filter.compliance] : [])}
-                    onChange={vals => { setFilter(prev => ({ ...prev, compliance: vals })); setPage(1); }}
-                    placeholder="All"
-                  />
-                </th>
-                <th>
-                  <TableMultiSelectFilter
-                    options={uniqueActivities}
-                    selected={Array.isArray(filter.activity) ? filter.activity : []}
-                    onChange={vals => { setFilter(prev => ({ ...prev, activity: vals })); setPage(1); }}
-                    placeholder="All"
-                  />
-                </th>
+                <th></th>
                 <th>
                   <TableMultiSelectFilter
                     options={buildingOptions}
@@ -559,17 +544,19 @@ export default function SCList() {
                     />
                   )}
                 </th>
-                <th>
+                <th></th>
+                <th></th>
+                <th style={{ minWidth: 140, width: 140, position: "sticky", right: 120, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>
                   <TableMultiSelectFilter
-                    options={uniqueInspectors}
-                    selected={Array.isArray(filter.inspector) ? filter.inspector : []}
-                    onChange={vals => { setFilter(prev => ({ ...prev, inspector: vals })); setPage(1); }}
+                    options={complianceOptions}
+                    selected={Array.isArray(filter.compliance) ? filter.compliance : (filter.compliance ? [filter.compliance] : [])}
+                    onChange={vals => { setFilter(prev => ({ ...prev, compliance: vals })); setPage(1); }}
                     placeholder="All"
+                    align="right"
                   />
                 </th>
-                <th></th>
-                <th style={{ minWidth: 120, width: 120, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)" }}>
-                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.activity) && filter.activity.length > 0) || (Array.isArray(filter.location) && filter.location.length > 0) || (Array.isArray(filter.inspector) && filter.inspector.length > 0)) && (
+                <th style={{ minWidth: 120, width: 120, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)" }}>
+                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.location) && filter.location.length > 0)) && (
                     <button
                       type="button"
                       className="mod-btn-outline"
@@ -626,7 +613,34 @@ export default function SCList() {
                           <span style={{ color: '#0ea5e9', fontWeight: 600, whiteSpace: 'nowrap' }}>{displayId}</span>
                         </div>
                       </td>
-                      <td>
+                      <td><b>{r.activityName || "HSE Inspection"}</b></td>
+                      <td>{r.buildingName ? `${r.buildingName} ${r.floorLevel ? `(${r.floorLevel})` : ''}` : (r.floorLevel || "-")}</td>
+                      <td style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={locationText}>
+                        {locationText}
+                      </td>
+                      <td style={{ maxWidth: 200 }}>
+                        <ContractorBadge name={r.companyInvolved || "-"} contractorsList={contractorsList} size={24} />
+                        {r.subContractor && (
+                          <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
+                            Sub: {r.subContractor}
+                          </div>
+                        )}
+                      </td>
+                      <td>{r.inspectorName || r.createdByUserName || "-"}</td>
+                      <td>{formatDate(r.date || r.createdTime)}</td>
+                      <td
+                        style={{
+                          position: "sticky",
+                          right: 120,
+                          zIndex: 2,
+                          background: "var(--bg-card, #fff)",
+                          borderLeft: "1px solid var(--border-color)",
+                          boxShadow: "-4px 0 12px rgba(0,0,0,0.02)",
+                          whiteSpace: "nowrap",
+                          minWidth: 140,
+                          width: 140
+                        }}
+                      >
                         <span className={`badge ${isCompliant ? 'badge-success' : 'badge-danger'}`} style={{
                           padding: '3px 8px',
                           borderRadius: '4px',
@@ -663,22 +677,20 @@ export default function SCList() {
                           </div>
                         )}
                       </td>
-                      <td><b>{r.activityName || "HSE Inspection"}</b></td>
-                      <td>{r.buildingName ? `${r.buildingName} ${r.floorLevel ? `(${r.floorLevel})` : ''}` : (r.floorLevel || "-")}</td>
-                      <td style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={locationText}>
-                        {locationText}
-                      </td>
-                      <td style={{ maxWidth: 200 }}>
-                        <ContractorBadge name={r.companyInvolved || "-"} contractorsList={contractorsList} size={24} />
-                        {r.subContractor && (
-                          <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
-                            Sub: {r.subContractor}
-                          </div>
-                        )}
-                      </td>
-                      <td>{r.inspectorName || r.createdByUserName || "-"}</td>
-                      <td>{formatDate(r.date || r.createdTime)}</td>
-                      <td style={{ textAlign: "center", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
+                      <td
+                        style={{
+                          position: "sticky",
+                          right: 0,
+                          zIndex: 3,
+                          background: "var(--bg-card, #fff)",
+                          borderLeft: "1px solid var(--border-color)",
+                          textAlign: "center",
+                          whiteSpace: "nowrap",
+                          minWidth: 120,
+                          width: 120
+                        }}
+                        onClick={e => e.stopPropagation()}
+                      >
                         {/* View Button */}
                         <button
                           type="button"

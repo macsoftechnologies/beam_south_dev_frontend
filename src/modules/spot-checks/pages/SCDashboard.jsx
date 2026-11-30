@@ -998,14 +998,7 @@ export default function SCDashboard() {
               </tr>
               <tr style={{ background: "var(--bg-card, #fff)" }}>
                 <th></th>
-                <th>
-                  <TableMultiSelectFilter
-                    options={uniqueActivitiesDash}
-                    selected={filter.activity}
-                    onChange={vals => setFilter(prev => ({ ...prev, activity: vals }))}
-                    placeholder="All"
-                  />
-                </th>
+                <th></th>
                 <th>
                   <TableMultiSelectFilter
                     options={buildingOptions}
@@ -1022,14 +1015,7 @@ export default function SCDashboard() {
                     placeholder="All"
                   />
                 </th>
-                <th>
-                  <TableMultiSelectFilter
-                    options={uniqueInspectorsDash}
-                    selected={filter.inspector}
-                    onChange={vals => setFilter(prev => ({ ...prev, inspector: vals }))}
-                    placeholder="All"
-                  />
-                </th>
+                <th></th>
                 <th>
                   <TableMultiSelectFilter
                     options={[
@@ -1042,13 +1028,13 @@ export default function SCDashboard() {
                   />
                 </th>
                 <th style={{ textAlign: "center" }}>
-                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.activity) && filter.activity.length > 0) || (Array.isArray(filter.inspector) && filter.inspector.length > 0)) && (
+                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0)) && (
                     <button
                       type="button"
                       className="mod-btn-outline"
                       style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
                       title="Clear filters"
-                      onClick={() => setFilter({ q: '', compliance: [], building: [], company: [], activity: [], inspector: [] })}
+                      onClick={() => setFilter(prev => ({ ...prev, q: '', compliance: [], building: [], company: [] }))}
                     >
                       Reset
                     </button>

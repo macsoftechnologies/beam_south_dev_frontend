@@ -568,26 +568,63 @@ export const getIncidentStandardParts = (inc) => {
   return Array.from(stdSet);
 };
 
+const IM_DASHBOARD_FILTERS_KEY = "im_dashboard_filters";
+
+const getSavedIMDashboardFilters = () => {
+  try {
+    const raw = sessionStorage.getItem(IM_DASHBOARD_FILTERS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (err) {
+    console.error("Error reading saved IM dashboard filters", err);
+  }
+  return null;
+};
+
 /* ── Main Dashboard ── */
 export default function IMDashboard() {
   const navigate = useNavigate();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const savedFilters = useMemo(() => getSavedIMDashboardFilters(), []);
+
   // Filter States
-  const [stageFilter, setStageFilter] = useState('all');
-  const [selectedCategory, setSelectedCategory] = useState(null);
-  const [selectedBodyPart, setSelectedBodyPart] = useState(null);
-  const [selectedBuildings, setSelectedBuildings] = useState([]);
-  const [selectedContractors, setSelectedContractors] = useState([]);
-  const [selectedDateRange, setSelectedDateRange] = useState('13m');
-  const [tableCategoryFilter, setTableCategoryFilter] = useState([]);
-  const [tableSeverityFilter, setTableSeverityFilter] = useState([]);
-  const [tableStageFilter, setTableStageFilter] = useState([]);
-  const [tableContractorFilter, setTableContractorFilter] = useState([]);
-  const [startDate, setStartDate] = useState(() => getDateRangeBounds('13m').startDate);
-  const [endDate, setEndDate] = useState(() => getDateRangeBounds('13m').endDate);
+  const [stageFilter, setStageFilter] = useState(() => savedFilters?.stageFilter || 'all');
+  const [selectedCategory, setSelectedCategory] = useState(() => savedFilters?.selectedCategory ?? null);
+  const [selectedBodyPart, setSelectedBodyPart] = useState(() => savedFilters?.selectedBodyPart ?? null);
+  const [selectedBuildings, setSelectedBuildings] = useState(() => Array.isArray(savedFilters?.selectedBuildings) ? savedFilters.selectedBuildings : []);
+  const [selectedContractors, setSelectedContractors] = useState(() => Array.isArray(savedFilters?.selectedContractors) ? savedFilters.selectedContractors : []);
+  const [selectedDateRange, setSelectedDateRange] = useState(() => savedFilters?.selectedDateRange || '13m');
+  const [tableCategoryFilter, setTableCategoryFilter] = useState(() => Array.isArray(savedFilters?.tableCategoryFilter) ? savedFilters.tableCategoryFilter : []);
+  const [tableSeverityFilter, setTableSeverityFilter] = useState(() => Array.isArray(savedFilters?.tableSeverityFilter) ? savedFilters.tableSeverityFilter : []);
+  const [tableStageFilter, setTableStageFilter] = useState(() => Array.isArray(savedFilters?.tableStageFilter) ? savedFilters.tableStageFilter : []);
+  const [tableContractorFilter, setTableContractorFilter] = useState(() => Array.isArray(savedFilters?.tableContractorFilter) ? savedFilters.tableContractorFilter : []);
+  const [startDate, setStartDate] = useState(() => savedFilters?.startDate || getDateRangeBounds(savedFilters?.selectedDateRange || '13m').startDate);
+  const [endDate, setEndDate] = useState(() => savedFilters?.endDate || getDateRangeBounds(savedFilters?.selectedDateRange || '13m').endDate);
   const tableRef = useRef(null);
+
+  // Sync active filters to sessionStorage for seamless return navigation
+  useEffect(() => {
+    try {
+      const toSave = {
+        stageFilter,
+        selectedCategory,
+        selectedBodyPart,
+        selectedBuildings,
+        selectedContractors,
+        selectedDateRange,
+        tableCategoryFilter,
+        tableSeverityFilter,
+        tableStageFilter,
+        tableContractorFilter,
+        startDate,
+        endDate
+      };
+      sessionStorage.setItem(IM_DASHBOARD_FILTERS_KEY, JSON.stringify(toSave));
+    } catch (err) {
+      console.error("Error saving IM dashboard filters", err);
+    }
+  }, [stageFilter, selectedCategory, selectedBodyPart, selectedBuildings, selectedContractors, selectedDateRange, tableCategoryFilter, tableSeverityFilter, tableStageFilter, tableContractorFilter, startDate, endDate]);
 
   const handleBodyPartClick = (partName) => {
     if (selectedBodyPart === partName) {

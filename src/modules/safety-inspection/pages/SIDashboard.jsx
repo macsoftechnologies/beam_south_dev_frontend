@@ -60,7 +60,29 @@ export default function SIDashboard() {
     recentInspections: []
   });
   const [isLoading, setIsLoading] = useState(true);
-  const [filter, setFilter] = useState({ q: '', status: [], building: [], floor: [] });
+  const savedFilters = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem("si_dashboard_filters");
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      console.error("Error reading saved SI dashboard filters", err);
+    }
+    return null;
+  }, []);
+
+  const [filter, setFilter] = useState(() => ({
+    q: savedFilters?.q || '',
+    status: Array.isArray(savedFilters?.status) ? savedFilters.status : [],
+    building: Array.isArray(savedFilters?.building) ? savedFilters.building : [],
+    floor: Array.isArray(savedFilters?.floor) ? savedFilters.floor : []
+  }));
+
+  // Sync active filters to sessionStorage for seamless return navigation
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("si_dashboard_filters", JSON.stringify(filter));
+    } catch (e) {}
+  }, [filter]);
   const [buildingsList, setBuildingsList] = useState([]);
   const [floorsList, setFloorsList] = useState([]);
 

@@ -437,19 +437,36 @@ function IMList() {
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
+  const savedFilters = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem("im_list_filters");
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      console.error("Error reading saved IM list filters", err);
+    }
+    return null;
+  }, []);
+
   // Column Filters + top chip filter
-  const [filters, setFilters] = useState({
-    statusChip: "all", // "all", "open", "closed"
-    title: "",
-    category: [],
-    building: [],
-    actualSeverity: [],
-    potentialSeverity: [],
-    investigationLevel: [],
-    contractor: [],
-    stage: [],
-    origin: []
-  });
+  const [filters, setFilters] = useState(() => ({
+    statusChip: savedFilters?.statusChip || "all",
+    title: savedFilters?.title || "",
+    category: Array.isArray(savedFilters?.category) ? savedFilters.category : [],
+    building: Array.isArray(savedFilters?.building) ? savedFilters.building : [],
+    actualSeverity: Array.isArray(savedFilters?.actualSeverity) ? savedFilters.actualSeverity : [],
+    potentialSeverity: Array.isArray(savedFilters?.potentialSeverity) ? savedFilters.potentialSeverity : [],
+    investigationLevel: Array.isArray(savedFilters?.investigationLevel) ? savedFilters.investigationLevel : [],
+    contractor: Array.isArray(savedFilters?.contractor) ? savedFilters.contractor : [],
+    stage: Array.isArray(savedFilters?.stage) ? savedFilters.stage : [],
+    origin: Array.isArray(savedFilters?.origin) ? savedFilters.origin : []
+  }));
+
+  // Sync active filters to sessionStorage for seamless return navigation
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("im_list_filters", JSON.stringify(filters));
+    } catch (e) {}
+  }, [filters]);
 
   const [buildings, setBuildings] = useState([]);
   const [contractors, setContractors] = useState([]);

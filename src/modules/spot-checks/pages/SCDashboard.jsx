@@ -4,6 +4,7 @@ import { spotCheckService } from "../../../services/spotCheckService";
 import { getBuildings, getContractors } from "../../../services/authService";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { generateSpotCheckStatsPdf } from "../utils/spotCheckStatsPdfGenerator";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 import "./SCDashboard.css";
 
 // ── Icons ──
@@ -340,13 +341,50 @@ export default function SCDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
+  const savedFilters = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem("sc_dashboard_filters");
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      console.error("Error reading saved SC dashboard filters", err);
+    }
+    return null;
+  }, []);
+
   // Filter States
-  const [selectedBuildings, setSelectedBuildings] = useState([]);
-  const [selectedContractors, setSelectedContractors] = useState([]);
-  const [selectedRange, setSelectedRange] = useState('13m');
-  const [startDate, setStartDate] = useState(() => getDateRangeBounds('13m').startDate);
-  const [endDate, setEndDate] = useState(() => getDateRangeBounds('13m').endDate);
-  const [filter, setFilter] = useState({ q: '', compliance: '' });
+  const [selectedBuildings, setSelectedBuildings] = useState(() => Array.isArray(savedFilters?.selectedBuildings) ? savedFilters.selectedBuildings : []);
+  const [selectedContractors, setSelectedContractors] = useState(() => Array.isArray(savedFilters?.selectedContractors) ? savedFilters.selectedContractors : []);
+  const [selectedRange, setSelectedRange] = useState(() => savedFilters?.selectedRange || '13m');
+  const [startDate, setStartDate] = useState(() => savedFilters?.startDate || getDateRangeBounds(savedFilters?.selectedRange || '13m').startDate);
+  const [endDate, setEndDate] = useState(() => savedFilters?.endDate || getDateRangeBounds(savedFilters?.selectedRange || '13m').endDate);
+  const [filter, setFilter] = useState(() => {
+    const sf = savedFilters?.filter || {};
+    return {
+      q: sf.q || '',
+      compliance: Array.isArray(sf.compliance) ? sf.compliance : (sf.compliance ? [sf.compliance] : []),
+      building: Array.isArray(sf.building) ? sf.building : (sf.building ? [sf.building] : []),
+      company: Array.isArray(sf.company) ? sf.company : (sf.company ? [sf.company] : []),
+      activity: Array.isArray(sf.activity) ? sf.activity : (sf.activity ? [sf.activity] : []),
+      inspector: Array.isArray(sf.inspector) ? sf.inspector : (sf.inspector ? [sf.inspector] : [])
+    };
+  });
+
+  // Sync active filters to sessionStorage for seamless return navigation
+  useEffect(() => {
+    try {
+      const toSave = {
+        selectedBuildings,
+        selectedContractors,
+        selectedRange,
+        startDate,
+        endDate,
+        filter
+      };
+      sessionStorage.setItem("sc_dashboard_filters", JSON.stringify(toSave));
+    } catch (err) {
+      console.error("Error saving SC dashboard filters", err);
+    }
+  }, [selectedBuildings, selectedContractors, selectedRange, startDate, endDate, filter]);
 
   const handleRangeChange = (range) => {
     setSelectedRange(range);
@@ -370,7 +408,9 @@ export default function SCDashboard() {
   const handleClearFilters = () => {
     setSelectedBuildings([]);
     setSelectedContractors([]);
+    setFilter({ q: '', compliance: [], building: [], company: [], activity: [], inspector: [] });
     handleRangeChange('13m');
+    try { sessionStorage.removeItem("sc_dashboard_filters"); } catch (e) {}
   };
 
   const currentUser = useMemo(() => {
@@ -590,10 +630,44 @@ export default function SCDashboard() {
   const filteredDeepDive = useMemo(() => {
     return filteredSpotChecks.filter(r => {
       if (filter.q && !(r.spotCheckRef + ' ' + (r.activityName || '') + ' ' + (r.location || '') + ' ' + (r.buildingName || '') + ' ' + (r.companyInvolved || '') + ' ' + (r.subContractor || '')).toLowerCase().includes(filter.q.toLowerCase())) return false;
-      if (filter.compliance && r.chk3_2 !== filter.compliance) return false;
+      if (Array.isArray(filter.compliance) && filter.compliance.length > 0) {
+        const isComp = r.chk3_2 === 'Yes' ? 'Yes' : (r.chk3_2 === 'No' ? 'No' : 'Pending');
+        if (!filter.compliance.includes(isComp) && !filter.compliance.includes(r.chk3_2)) return false;
+      } else if (typeof filter.compliance === 'string' && filter.compliance && r.chk3_2 !== filter.compliance) {
+        return false;
+      }
+      if (Array.isArray(filter.building) && filter.building.length > 0) {
+        if (!filter.building.includes(r.buildingName)) return false;
+      }
+      if (Array.isArray(filter.company) && filter.company.length > 0) {
+        const c = r.companyInvolved || '';
+        if (!filter.company.some(comp => c.toLowerCase().includes(comp.toLowerCase()))) return false;
+      }
+      if (Array.isArray(filter.activity) && filter.activity.length > 0) {
+        if (!filter.activity.includes(r.activityName)) return false;
+      }
+      if (Array.isArray(filter.inspector) && filter.inspector.length > 0) {
+        const insp = r.inspectorName || r.createdByUserName || '';
+        if (!filter.inspector.includes(insp)) return false;
+      }
       return true;
     });
   }, [filteredSpotChecks, filter]);
+
+  const uniqueActivitiesDash = useMemo(() => {
+    const set = new Set();
+    filteredSpotChecks.forEach(s => { if (s.activityName) set.add(s.activityName); });
+    return Array.from(set).map(a => ({ label: a, value: a }));
+  }, [filteredSpotChecks]);
+
+  const uniqueInspectorsDash = useMemo(() => {
+    const set = new Set();
+    filteredSpotChecks.forEach(s => {
+      const name = s.inspectorName || s.createdByUserName;
+      if (name) set.add(name);
+    });
+    return Array.from(set).map(i => ({ label: i, value: i }));
+  }, [filteredSpotChecks]);
 
   const handleDownloadPdf = async () => {
     try {
@@ -921,6 +995,65 @@ export default function SCDashboard() {
                 <th>Inspector</th>
                 <th>Result</th>
                 <th>Date</th>
+              </tr>
+              <tr style={{ background: "var(--bg-card, #fff)" }}>
+                <th></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={uniqueActivitiesDash}
+                    selected={filter.activity}
+                    onChange={vals => setFilter(prev => ({ ...prev, activity: vals }))}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={buildingOptions}
+                    selected={filter.building}
+                    onChange={vals => setFilter(prev => ({ ...prev, building: vals }))}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={contractorOptions}
+                    selected={filter.company}
+                    onChange={vals => setFilter(prev => ({ ...prev, company: vals }))}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={uniqueInspectorsDash}
+                    selected={filter.inspector}
+                    onChange={vals => setFilter(prev => ({ ...prev, inspector: vals }))}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={[
+                      { label: "Compliant", value: "Yes" },
+                      { label: "Non-Compliant", value: "No" }
+                    ]}
+                    selected={filter.compliance}
+                    onChange={vals => setFilter(prev => ({ ...prev, compliance: vals }))}
+                    placeholder="All"
+                  />
+                </th>
+                <th style={{ textAlign: "center" }}>
+                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.activity) && filter.activity.length > 0) || (Array.isArray(filter.inspector) && filter.inspector.length > 0)) && (
+                    <button
+                      type="button"
+                      className="mod-btn-outline"
+                      style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
+                      title="Clear filters"
+                      onClick={() => setFilter({ q: '', compliance: [], building: [], company: [], activity: [], inspector: [] })}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </th>
               </tr>
             </thead>
             <tbody>

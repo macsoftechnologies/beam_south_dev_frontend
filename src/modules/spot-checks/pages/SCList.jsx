@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import TableMultiSelectFilter from "../../../components/common/TableMultiSelectFilter/TableMultiSelectFilter";
 import { useNavigate } from "react-router-dom";
 import { spotCheckService } from "../../../services/spotCheckService";
 import { getBuildings, getContractors } from "../../../services/authService";
@@ -95,7 +96,32 @@ export default function SCList() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
 
-  const [filter, setFilter] = useState({ q: '', compliance: '', building: '', company: '' });
+  const savedFilters = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem("sc_list_filters");
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      console.error("Error reading saved SC list filters", err);
+    }
+    return null;
+  }, []);
+
+  const [filter, setFilter] = useState(() => ({
+    q: savedFilters?.q || '',
+    compliance: Array.isArray(savedFilters?.compliance) ? savedFilters.compliance : (savedFilters?.compliance ? [savedFilters.compliance] : []),
+    building: Array.isArray(savedFilters?.building) ? savedFilters.building : (savedFilters?.building ? [savedFilters.building] : []),
+    company: Array.isArray(savedFilters?.company) ? savedFilters.company : (savedFilters?.company ? [savedFilters.company] : []),
+    activity: Array.isArray(savedFilters?.activity) ? savedFilters.activity : [],
+    location: Array.isArray(savedFilters?.location) ? savedFilters.location : [],
+    inspector: Array.isArray(savedFilters?.inspector) ? savedFilters.inspector : []
+  }));
+
+  // Sync active filters to sessionStorage for seamless return navigation
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("sc_list_filters", JSON.stringify(filter));
+    } catch (e) {}
+  }, [filter]);
   const [isDeleting, setIsDeleting] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
 
@@ -165,16 +191,38 @@ export default function SCList() {
   const fetchSpotChecks = useCallback(async () => {
     setIsLoading(true);
     try {
-      const activeContractor = isContractor ? (myContractorName || undefined) : (filter.company || undefined);
+      let activeContractor = undefined;
+      if (isContractor) {
+        activeContractor = myContractorName || undefined;
+      } else if (Array.isArray(filter.company) && filter.company.length > 0) {
+        activeContractor = filter.company.join(",");
+      } else if (typeof filter.company === 'string' && filter.company.trim()) {
+        activeContractor = filter.company.trim();
+      }
+
+      let activeBuilding = undefined;
+      if (Array.isArray(filter.building) && filter.building.length > 0) {
+        activeBuilding = filter.building.join(",");
+      } else if (typeof filter.building === 'string' && filter.building.trim()) {
+        activeBuilding = filter.building.trim();
+      }
+
+      let activeCompliance = undefined;
+      if (Array.isArray(filter.compliance) && filter.compliance.length > 0) {
+        activeCompliance = filter.compliance.join(",");
+      } else if (typeof filter.compliance === 'string' && filter.compliance.trim()) {
+        activeCompliance = filter.compliance.trim();
+      }
+
       const data = await spotCheckService.getSpotChecks({
         page,
         limit,
         q: filter.q || undefined,
-        compliance: filter.compliance || undefined,
+        compliance: activeCompliance,
         contractor: activeContractor,
         contractorId: isContractor ? (contractorId || undefined) : undefined,
         userRole: isContractor ? "CONTRACTOR" : (isDepartment ? "DEPARTMENT" : undefined),
-        building: filter.building || undefined,
+        building: activeBuilding,
       });
 
       setSpotChecks(data.spotChecks || []);
@@ -260,6 +308,78 @@ export default function SCList() {
     }
   };
 
+  const uniqueActivities = useMemo(() => {
+    const set = new Set();
+    spotChecks.forEach(s => { if (s.activityName) set.add(s.activityName); });
+    return Array.from(set).map(a => ({ label: a, value: a }));
+  }, [spotChecks]);
+
+  const uniqueLocations = useMemo(() => {
+    const set = new Set();
+    spotChecks.forEach(s => { if (s.location) set.add(s.location); });
+    return Array.from(set).map(l => ({ label: l, value: l }));
+  }, [spotChecks]);
+
+  const uniqueInspectors = useMemo(() => {
+    const set = new Set();
+    spotChecks.forEach(s => {
+      const name = s.inspectorName || s.createdByUserName;
+      if (name) set.add(name);
+    });
+    return Array.from(set).map(i => ({ label: i, value: i }));
+  }, [spotChecks]);
+
+  const buildingOptions = useMemo(() => {
+    return buildingsList.map(b => ({
+      label: b.building_name || b.name,
+      value: b.building_name || b.name
+    }));
+  }, [buildingsList]);
+
+  const contractorOptions = useMemo(() => {
+    return contractorsList.map((c, i) => {
+      const name = c.subContractorName || c.company_name || c.contractor_name || c.name || `Contractor ${c.id || i}`;
+      return { label: name, value: name };
+    });
+  }, [contractorsList]);
+
+  const complianceOptions = [
+    { label: "Compliant (PASS)", value: "Yes" },
+    { label: "Non-Compliant (FAIL)", value: "No" }
+  ];
+
+  const displayedSpotChecks = useMemo(() => {
+    return spotChecks.filter(r => {
+      if (filter.q) {
+        const str = `${r.spotCheckRef || ''} ${r.activityName || ''} ${r.location || ''} ${r.buildingName || ''} ${r.companyInvolved || ''} ${r.inspectorName || ''} ${r.createdByUserName || ''}`.toLowerCase();
+        if (!str.includes(filter.q.toLowerCase())) return false;
+      }
+      if (Array.isArray(filter.compliance) && filter.compliance.length > 0) {
+        const isComp = r.chk3_2 === 'Yes' ? 'Yes' : (r.chk3_2 === 'No' ? 'No' : 'Pending');
+        if (!filter.compliance.includes(isComp) && !filter.compliance.includes(r.chk3_2)) return false;
+      }
+      if (Array.isArray(filter.building) && filter.building.length > 0) {
+        const b = r.buildingName || '';
+        if (!filter.building.includes(b)) return false;
+      }
+      if (Array.isArray(filter.company) && filter.company.length > 0) {
+        const comp = r.companyInvolved || '';
+        if (!filter.company.some(c => comp.toLowerCase().includes(c.toLowerCase()))) return false;
+      }
+      if (Array.isArray(filter.activity) && filter.activity.length > 0) {
+        if (!filter.activity.includes(r.activityName)) return false;
+      }
+      if (Array.isArray(filter.location) && filter.location.length > 0) {
+        if (!filter.location.includes(r.location)) return false;
+      }
+      if (Array.isArray(filter.inspector) && filter.inspector.length > 0) {
+        const insp = r.inspectorName || r.createdByUserName || '';
+        if (!filter.inspector.includes(insp)) return false;
+      }
+      return true;
+    });
+  }, [spotChecks, filter]);
+
   return (
     <div className="sc-dashboard-container">
       <div className="dash-hero">
@@ -294,9 +414,9 @@ export default function SCList() {
           <select
             className="df-input"
             style={{ flex: '0 1 200px', minWidth: 160 }}
-            value={filter.building}
+            value={Array.isArray(filter.building) ? (filter.building[0] || "") : filter.building}
             onChange={e => {
-              setFilter({ ...filter, building: e.target.value });
+              setFilter(prev => ({ ...prev, building: e.target.value ? [e.target.value] : [] }));
               setPage(1);
             }}
           >
@@ -313,9 +433,9 @@ export default function SCList() {
             <select
               className="df-input"
               style={{ flex: '0 1 200px', minWidth: 160 }}
-              value={filter.company}
+              value={Array.isArray(filter.company) ? (filter.company[0] || "") : filter.company}
               onChange={e => {
-                setFilter({ ...filter, company: e.target.value });
+                setFilter(prev => ({ ...prev, company: e.target.value ? [e.target.value] : [] }));
                 setPage(1);
               }}
             >
@@ -338,9 +458,9 @@ export default function SCList() {
           <select
             className="df-input"
             style={{ flex: '0 1 180px', minWidth: 150 }}
-            value={filter.compliance}
+            value={Array.isArray(filter.compliance) ? (filter.compliance[0] || "") : filter.compliance}
             onChange={e => {
-              setFilter({ ...filter, compliance: e.target.value });
+              setFilter(prev => ({ ...prev, compliance: e.target.value ? [e.target.value] : [] }));
               setPage(1);
             }}
           >
@@ -350,7 +470,7 @@ export default function SCList() {
           </select>
 
           {/* Clear all filters */}
-          {(filter.q || filter.building || filter.company || filter.compliance) && (
+          {(filter.q || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.activity) && filter.activity.length > 0) || (Array.isArray(filter.location) && filter.location.length > 0) || (Array.isArray(filter.inspector) && filter.inspector.length > 0)) && (
             <button
               type="button"
               style={{
@@ -368,7 +488,11 @@ export default function SCList() {
                 gap: 6,
                 whiteSpace: 'nowrap'
               }}
-              onClick={() => { setFilter({ q: '', compliance: '', building: '', company: '' }); setPage(1); }}
+              onClick={() => {
+                setFilter({ q: '', compliance: [], building: [], company: [], activity: [], location: [], inspector: [] });
+                setPage(1);
+                try { sessionStorage.removeItem("sc_list_filters"); } catch (e) {}
+              }}
             >
               <i className="ti ti-x" style={{ fontSize: 13 }}></i> Clear
             </button>
@@ -389,6 +513,79 @@ export default function SCList() {
                 <th>Date</th>
                 <th style={{ textAlign: "center" }}>Actions</th>
               </tr>
+              <tr style={{ background: "var(--bg-card, #fff)" }}>
+                <th></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={complianceOptions}
+                    selected={Array.isArray(filter.compliance) ? filter.compliance : (filter.compliance ? [filter.compliance] : [])}
+                    onChange={vals => { setFilter(prev => ({ ...prev, compliance: vals })); setPage(1); }}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={uniqueActivities}
+                    selected={Array.isArray(filter.activity) ? filter.activity : []}
+                    onChange={vals => { setFilter(prev => ({ ...prev, activity: vals })); setPage(1); }}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={buildingOptions}
+                    selected={Array.isArray(filter.building) ? filter.building : (filter.building ? [filter.building] : [])}
+                    onChange={vals => { setFilter(prev => ({ ...prev, building: vals })); setPage(1); }}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={uniqueLocations}
+                    selected={Array.isArray(filter.location) ? filter.location : []}
+                    onChange={vals => { setFilter(prev => ({ ...prev, location: vals })); setPage(1); }}
+                    placeholder="All"
+                  />
+                </th>
+                <th>
+                  {isContractor ? (
+                    <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-muted)" }}>{myContractorName || "Contractor"}</span>
+                  ) : (
+                    <TableMultiSelectFilter
+                      options={contractorOptions}
+                      selected={Array.isArray(filter.company) ? filter.company : (filter.company ? [filter.company] : [])}
+                      onChange={vals => { setFilter(prev => ({ ...prev, company: vals })); setPage(1); }}
+                      placeholder="All"
+                    />
+                  )}
+                </th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={uniqueInspectors}
+                    selected={Array.isArray(filter.inspector) ? filter.inspector : []}
+                    onChange={vals => { setFilter(prev => ({ ...prev, inspector: vals })); setPage(1); }}
+                    placeholder="All"
+                  />
+                </th>
+                <th></th>
+                <th style={{ minWidth: 120, width: 120, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)" }}>
+                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.activity) && filter.activity.length > 0) || (Array.isArray(filter.location) && filter.location.length > 0) || (Array.isArray(filter.inspector) && filter.inspector.length > 0)) && (
+                    <button
+                      type="button"
+                      className="mod-btn-outline"
+                      style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
+                      title="Clear all filters"
+                      onClick={() => {
+                        setFilter({ q: '', compliance: [], building: [], company: [], activity: [], location: [], inspector: [] });
+                        setPage(1);
+                        try { sessionStorage.removeItem("sc_list_filters"); } catch (e) {}
+                      }}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </th>
+              </tr>
             </thead>
             <tbody>
               {isLoading ? (
@@ -397,14 +594,14 @@ export default function SCList() {
                     <i className="ti ti-loader ti-spin" style={{ marginRight: 8 }}></i> Loading spot checks...
                   </td>
                 </tr>
-              ) : spotChecks.length === 0 ? (
+              ) : displayedSpotChecks.length === 0 ? (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
                     No spot checks found matching the filter criteria.
                   </td>
                 </tr>
               ) : (
-                spotChecks.map((r) => {
+                displayedSpotChecks.map((r) => {
                   const isCompliant = r.chk3_2 === 'Yes';
                   const displayId = r.spotCheckRef || `SC-${r.id}`;
                   const locationText = r.location || "-";

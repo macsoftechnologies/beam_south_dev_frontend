@@ -16,17 +16,34 @@ export default function SIList() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
 
-  const [filter, setFilter] = useState({
-    q: '',
-    no: '',
-    contractor: '',
-    status: [],
-    building: [],
-    floor: [],
-    room: [],
-    inspector: '',
-    date: ''
-  });
+  const savedFilters = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem("si_list_filters");
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      console.error("Error reading saved SI list filters", err);
+    }
+    return null;
+  }, []);
+
+  const [filter, setFilter] = useState(() => ({
+    q: savedFilters?.q || '',
+    no: savedFilters?.no || '',
+    contractor: savedFilters?.contractor || '',
+    status: Array.isArray(savedFilters?.status) ? savedFilters.status : [],
+    building: Array.isArray(savedFilters?.building) ? savedFilters.building : [],
+    floor: Array.isArray(savedFilters?.floor) ? savedFilters.floor : [],
+    room: Array.isArray(savedFilters?.room) ? savedFilters.room : [],
+    inspector: savedFilters?.inspector || '',
+    date: savedFilters?.date || ''
+  }));
+
+  // Sync active filters to sessionStorage for seamless return navigation
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("si_list_filters", JSON.stringify(filter));
+    } catch (e) {}
+  }, [filter]);
   const [deleteModalId, setDeleteModalId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);

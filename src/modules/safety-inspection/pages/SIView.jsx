@@ -9,7 +9,7 @@ import { getModuleUserContext } from '../../../utils/modulePermissions';
 import { usePublicView } from '../../../context/PublicViewContext';
 import { publicViewService } from '../../../services/publicViewService';
 import "./SIView.css";
-import { resolveLocationMapUrl, handleLocationMapError } from "../../../utils/locationMapUrl";
+import { useViewLocationMap } from "../../../utils/locationMapFallback";
 
 const STANDARD_CATEGORIES = [
   "1. Access / Exit",
@@ -37,8 +37,13 @@ const STANDARD_CATEGORIES = [
 export default function SIView() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { isPublicReadOnly, shareToken, prefetchedData } = usePublicView();
   const [inspection, setInspection] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const { mapUrl: locationMapSrc, onMapError: onLocationMapError } = useViewLocationMap(
+    inspection,
+    prefetchedData?.lookups?.buildings || []
+  );
   const [error, setError] = useState(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -54,7 +59,6 @@ export default function SIView() {
   // Lightbox / Image zoom state
   const [previewImage, setPreviewImage] = useState(null);
 
-  const { isPublicReadOnly, shareToken, prefetchedData } = usePublicView();
   const currentUser = React.useMemo(() => {
     try {
       return JSON.parse(localStorage.getItem('user')) || {};
@@ -663,7 +667,7 @@ export default function SIView() {
         </div>
 
         {/* Location Floor Map Snapshot (matching exportable PDF) */}
-        {inspection.locationMapImage && (
+        {locationMapSrc && (
           <div className="siview-card" style={{ marginBottom: "24px", overflow: "hidden", padding: 0 }}>
             <div className="meta-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 18px", borderBottom: "1px solid var(--border-color, #e2e8f0)", background: "var(--bg-card, #ffffff)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "14px", color: "var(--text-main, #1e293b)" }}>
@@ -688,16 +692,16 @@ export default function SIView() {
                   alignItems: "center"
                 }}
                 onClick={() => setPreviewImage({
-                  url: resolveLocationMapUrl(inspection.locationMapImage),
+                  url: locationMapSrc,
                   title: `Location Floor Map • ${inspection.buildingName || 'Building'} ${inspection.floorLevel ? `(${inspection.floorLevel})` : ''}`
                 })}
                 title="Click to expand / view full size"
               >
                 <img
-                  src={resolveLocationMapUrl(inspection.locationMapImage)}
+                  src={locationMapSrc}
                   alt="Location Floor Map"
                   style={{ width: "100%", maxHeight: "520px", objectFit: "contain", display: "block" }}
-                  onError={(e) => handleLocationMapError(e, inspection.locationMapImage)}
+                  onError={onLocationMapError}
                 />
               </div>
             </div>

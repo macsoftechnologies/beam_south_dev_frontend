@@ -11,7 +11,8 @@ import { validateUploadFiles, extractApiErrorMessage } from "../../../utils/file
 import { usePublicView } from "../../../context/PublicViewContext";
 import { publicViewService } from "../../../services/publicViewService";
 import "../../../styles/module-shared.css";
-import { resolveLocationMapUrl, handleLocationMapError } from "../../../utils/locationMapUrl";
+import { openLocationMapInNewTab } from "../../../utils/locationMapUrl";
+import { useViewLocationMap } from "../../../utils/locationMapFallback";
 
 const getFileAttachmentInfo = (p) => {
   if (!p) return { isDoc: false, type: "FILE", name: "File", color: "#64748b", bg: "#f1f5f9" };
@@ -83,6 +84,11 @@ function SODetails() {
     });
   }, [isPublicReadOnly]);
   const modCtx = useMemo(() => getModuleUserContext("safety-observations", currentUser), [currentUser]);
+  const { mapUrl: locationMapSrc, onMapError: onLocationMapError } = useViewLocationMap(
+    data?.observation || null,
+    prefetchedData?.lookups?.buildings || [],
+    API_BASE_URL
+  );
   const isContractor = !isPublicReadOnly && modCtx.isContractor;
   const isDepartment = !isPublicReadOnly && modCtx.isDepartment;
   const isAdmin = !isPublicReadOnly && modCtx.isAdmin;
@@ -712,7 +718,7 @@ function SODetails() {
           </div>
 
           {/* Location Floor Map (matching exportable PDF) */}
-          {obs.locationMapImage && (
+          {locationMapSrc && (
             <div className="mod-card mb-4" style={{ overflow: "hidden" }}>
               <div className="mod-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span className="mod-card-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
@@ -725,18 +731,19 @@ function SODetails() {
               </div>
               <div className="mod-card-body" style={{ padding: "12px", background: "var(--bg-card-subtle, #f8fafc)" }}>
                 <a
-                  href={resolveLocationMapUrl(obs.locationMapImage)}
+                  href={locationMapSrc}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => openLocationMapInNewTab(e, locationMapSrc)}
                   style={{ display: "block", textDecoration: "none" }}
                   title="Click to view full image in new tab"
                 >
                   <div style={{ background: "#ffffff", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", width: "100%", display: "flex", justifyContent: "center" }}>
                     <img
-                      src={resolveLocationMapUrl(obs.locationMapImage, API_BASE_URL)}
+                      src={locationMapSrc}
                       alt="Location Floor Map"
                       style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
-                      onError={(e) => handleLocationMapError(e, obs.locationMapImage, API_BASE_URL)}
+                      onError={onLocationMapError}
                     />
                   </div>
                 </a>

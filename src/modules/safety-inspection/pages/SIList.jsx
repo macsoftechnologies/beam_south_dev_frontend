@@ -55,6 +55,13 @@ export default function SIList() {
   const [buildingsList, setBuildingsList] = useState([]);
   const [floorsList, setFloorsList] = useState([]);
   const [roomsList, setRoomsList] = useState([]);
+  const [fetchError, setFetchError] = useState("");
+  const buildingsListRef = React.useRef([]);
+  const fetchSeqRef = React.useRef(0);
+
+  useEffect(() => {
+    buildingsListRef.current = buildingsList;
+  }, [buildingsList]);
 
   const currentUser = useMemo(() => {
     try {
@@ -173,11 +180,14 @@ export default function SIList() {
   };
 
   const fetchInspections = useCallback(async () => {
+    const reqId = ++fetchSeqRef.current;
     setIsLoading(true);
+    setFetchError("");
     try {
+      const currentBuildings = buildingsListRef.current || [];
       const bParam = Array.isArray(filter.building) && filter.building.length > 0
         ? filter.building.map(bId => {
-          const bObj = buildingsList.find(b => String(b.build_id || b.id) === String(bId));
+          const bObj = currentBuildings.find(b => String(b.build_id || b.id) === String(bId));
           return bObj?.building_name || bId;
         }).join(",")
         : undefined;
@@ -196,19 +206,34 @@ export default function SIList() {
         room: rmParam,
       });
 
-      setInspections(data.inspections || []);
-      setTotalPages(data.totalPages || 1);
-      setTotalRecords(data.total || 0);
+      if (reqId !== fetchSeqRef.current) return;
+      const list = Array.isArray(data?.inspections)
+        ? data.inspections
+        : (Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []));
+      setInspections(list);
+      setTotalPages(data?.totalPages || 1);
+      setTotalRecords(data?.total ?? list.length);
     } catch (err) {
+      if (reqId !== fetchSeqRef.current) return;
       console.error("Failed to load inspections list", err);
+      setFetchError(err?.response?.data?.message || err?.message || "Failed to load safety inspections.");
     } finally {
-      setIsLoading(false);
+      if (reqId === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [page, limit, filter, buildingsList]);
+  }, [page, limit, filter]);
 
   useEffect(() => {
     fetchInspections();
   }, [fetchInspections]);
+
+  // If persisted building filter is active when buildings finish loading, refresh server query with building names
+  useEffect(() => {
+    if (buildingsList.length > 0 && Array.isArray(filter.building) && filter.building.length > 0) {
+      fetchInspections();
+    }
+  }, [buildingsList]);
 
   // After inspections load, check statuses of attached observations for non-closed inspections
   useEffect(() => {
@@ -538,6 +563,15 @@ export default function SIList() {
                 <tr>
                   <td colSpan={8} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
                     <i className="ti ti-loader ti-spin" style={{ marginRight: 8 }}></i> Loading inspections...
+                  </td>
+                </tr>
+              ) : fetchError ? (
+                <tr>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: 32, color: '#dc2626' }}>
+                    <div style={{ marginBottom: 8 }}>{fetchError}</div>
+                    <button type="button" className="mod-btn-outline" onClick={fetchInspections}>
+                      Retry
+                    </button>
                   </td>
                 </tr>
               ) : displayedInspections.length === 0 ? (

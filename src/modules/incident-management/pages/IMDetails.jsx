@@ -25,7 +25,8 @@ import { publicViewService } from "../../../services/publicViewService";
 import "../../../styles/module-shared.css";
 import "./IMDetails.css";
 import { AnalogTimePicker } from "./IMCreate";
-import { resolveLocationMapUrl, handleLocationMapError } from "../../../utils/locationMapUrl";
+import { openLocationMapInNewTab } from "../../../utils/locationMapUrl";
+import { useViewLocationMap } from "../../../utils/locationMapFallback";
 
 const getAttachmentUrl = (url) => {
   if (!url) return "#";
@@ -936,6 +937,18 @@ export default function IMDetails() {
   const [huEditReason, setHuEditReason] = useState("");
   const [huEditorSignature, setHuEditorSignature] = useState(false);
   const [huLocationMapImage, setHuLocationMapImage] = useState(null);
+  const imMapRecord = React.useMemo(() => {
+    const inc = rawIncident?.incident || rawIncident;
+    if (!inc) return null;
+    return {
+      ...inc,
+      locationMapImage: huLocationMapImage || inc.locationMapImage || "",
+    };
+  }, [rawIncident, huLocationMapImage]);
+  const { mapUrl: locationMapSrc, onMapError: onLocationMapError } = useViewLocationMap(
+    imMapRecord,
+    buildingsList
+  );
   const [showHuDateHelp, setShowHuDateHelp] = useState(false);
   const [showHuTimeHelp, setShowHuTimeHelp] = useState(false);
   const [showHuConsequenceHelp, setShowHuConsequenceHelp] = useState(false);
@@ -4743,7 +4756,7 @@ export default function IMDetails() {
               </dl>
 
               {/* Location Floor Map Snapshot (matching exportable PDF) */}
-              {(incident.locationMapImage || huLocationMapImage) && (
+              {locationMapSrc && (
                 <div style={{ marginTop: "20px", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "8px", overflow: "hidden", background: "var(--bg-card-subtle, #f8fafc)" }}>
                   <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border-color, #cbd5e1)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#ffffff" }}>
                     <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-main)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -4756,18 +4769,19 @@ export default function IMDetails() {
                   </div>
                   <div style={{ padding: "12px" }}>
                     <a
-                      href={resolveLocationMapUrl(incident.locationMapImage || huLocationMapImage)}
+                      href={locationMapSrc}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => openLocationMapInNewTab(e, locationMapSrc)}
                       style={{ display: "block", textDecoration: "none" }}
                       title="Click to view full image in new tab"
                     >
                       <div style={{ background: "#ffffff", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", display: "flex", justifyContent: "center" }}>
                         <img
-                          src={resolveLocationMapUrl(incident.locationMapImage || huLocationMapImage)}
+                          src={locationMapSrc}
                           alt="Location Floor Map"
                           style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
-                          onError={(e) => handleLocationMapError(e, incident.locationMapImage || huLocationMapImage)}
+                          onError={onLocationMapError}
                         />
                       </div>
                     </a>
@@ -5956,7 +5970,7 @@ export default function IMDetails() {
                 </div>
 
                 {/* Location Floor Map Snapshot (matching exportable PDF) */}
-                {(huLocationMapImage || incident.locationMapImage) && (
+                {locationMapSrc && (
                   <div style={{ marginTop: "16px", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", background: "var(--bg-card-subtle, #f8fafc)" }}>
                     <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border-color, #cbd5e1)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#ffffff" }}>
                       <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-main)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -5969,18 +5983,19 @@ export default function IMDetails() {
                     </div>
                     <div style={{ padding: "12px" }}>
                       <a
-                        href={resolveLocationMapUrl(huLocationMapImage || incident.locationMapImage)}
+                        href={locationMapSrc}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(e) => openLocationMapInNewTab(e, locationMapSrc)}
                         style={{ display: "block", textDecoration: "none" }}
                         title="Click to view full image in new tab"
                       >
                         <div style={{ background: "#ffffff", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", display: "flex", justifyContent: "center" }}>
                           <img
-                            src={resolveLocationMapUrl(huLocationMapImage || incident.locationMapImage)}
+                            src={locationMapSrc}
                             alt="Location Floor Map"
                             style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
-                            onError={(e) => handleLocationMapError(e, huLocationMapImage || incident.locationMapImage)}
+                            onError={onLocationMapError}
                           />
                         </div>
                       </a>

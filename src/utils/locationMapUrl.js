@@ -51,17 +51,29 @@ export function resolveLocationMapUrl(raw, overrideBase = "") {
  * 1) /location-maps/preview?file=... (primary)
  * 2) /location-maps/:filename
  * 3) /uploads/location-maps/:filename
+ * Calls `onAllFailed()` when all server paths fail (e.g., to trigger client-side snapshot fallback).
  */
-export function handleLocationMapError(e, raw, overrideBase = "") {
+export function handleLocationMapError(e, raw, overrideBase = "", onAllFailed = null) {
   const img = e?.currentTarget;
   if (!img) return;
   const current = img.src || "";
+
+  if (current.startsWith("data:") || current.startsWith("blob:")) {
+    img.onerror = null;
+    img.style.display = "none";
+    return;
+  }
+
   const envBase = getApiBaseUrl(overrideBase);
   const filename = extractLocationMapFilename(raw || current);
 
   if (!filename) {
     img.onerror = null;
-    img.style.display = "none";
+    if (typeof onAllFailed === "function") {
+      onAllFailed();
+    } else {
+      img.style.display = "none";
+    }
     return;
   }
 
@@ -71,6 +83,31 @@ export function handleLocationMapError(e, raw, overrideBase = "") {
     img.src = `${envBase}/uploads/location-maps/${filename}`;
   } else {
     img.onerror = null;
-    img.style.display = "none";
+    if (typeof onAllFailed === "function") {
+      onAllFailed();
+    } else {
+      img.style.display = "none";
+    }
+  }
+}
+
+/**
+ * Safely opens a Location Map URL (including data: URLs) in a new browser tab.
+ */
+export function openLocationMapInNewTab(e, url) {
+  if (!url) return;
+  if (!url.startsWith("data:")) return; // let normal <a href target="_blank"> handle HTTP URLs
+  e?.preventDefault();
+  try {
+    const [header, b64] = url.split(",");
+    const mimeMatch = header.match(/data:([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : "image/jpeg";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    window.open(blobUrl, "_blank", "noopener,noreferrer");
+  } catch {
+    // ignore invalid data url
   }
 }

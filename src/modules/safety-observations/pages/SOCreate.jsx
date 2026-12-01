@@ -186,6 +186,11 @@ function SOCreate() {
 
         if (obs.buildingId) setBuilding(String(obs.buildingId));
         if (obs.floorLevel) setLevel(obs.floorLevel);
+        if (obs.specificLocation) {
+          const roomsArr = String(obs.specificLocation).split(",").map(r => r.includes(":") ? r.split(":")[1].trim() : r.trim()).filter(Boolean);
+          setSelectedRooms(roomsArr);
+        }
+        if (obs.locationMapImage) setLocationMapImage(obs.locationMapImage);
       } catch (err) {
         console.error("Failed to load observation details for editing:", err);
         alert(err.response?.data?.message || "Failed to load observation details.");

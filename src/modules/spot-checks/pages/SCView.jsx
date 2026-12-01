@@ -7,7 +7,7 @@ import { publicViewService } from "../../../services/publicViewService";
 import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import Swal from "sweetalert2";
 import "./SCView.css";
-import { resolveLocationMapUrl, handleLocationMapError } from "../../../utils/locationMapUrl";
+import { useViewLocationMap } from "../../../utils/locationMapFallback";
 
 export default function SCView() {
   const { id } = useParams();
@@ -19,6 +19,10 @@ export default function SCView() {
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfDownloadLabel, setPdfDownloadLabel] = useState("Exporting...");
   const [selectedPreviewImage, setSelectedPreviewImage] = useState(null);
+  const { mapUrl: locationMapSrc, onMapError: onLocationMapError } = useViewLocationMap(
+    spotCheck,
+    prefetchedData?.lookups?.buildings || []
+  );
 
   const handleDownloadPdf = async () => {
     if (!spotCheck || isDownloadingPdf) return;
@@ -373,7 +377,7 @@ export default function SCView() {
         </div>
 
         {/* Location Floor Map Snapshot (matching exportable PDF) */}
-        {spotCheck.locationMapImage && (
+        {locationMapSrc && (
           <div className="scview-card" style={{ marginBottom: "20px", overflow: "hidden", padding: 0 }}>
             <div className="sc-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 18px", borderBottom: "1px solid var(--border-color, #e2e8f0)", background: "var(--bg-card, #ffffff)" }}>
               <div className="sc-card-header-left" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -399,14 +403,14 @@ export default function SCView() {
                   justifyContent: "center",
                   alignItems: "center"
                 }}
-                onClick={() => setSelectedPreviewImage(resolveLocationMapUrl(spotCheck.locationMapImage))}
+                onClick={() => setSelectedPreviewImage(locationMapSrc)}
                 title="Click to expand / view full size"
               >
                 <img
-                  src={resolveLocationMapUrl(spotCheck.locationMapImage)}
+                  src={locationMapSrc}
                   alt="Location Floor Map"
                   style={{ width: "100%", maxHeight: "520px", objectFit: "contain", display: "block" }}
-                  onError={(e) => handleLocationMapError(e, spotCheck.locationMapImage)}
+                  onError={onLocationMapError}
                 />
               </div>
             </div>

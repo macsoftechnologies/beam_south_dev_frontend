@@ -89,6 +89,8 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
   const hu = incident.headsUp || incident.headsup || {};
   const ir = incident.initialReport || incident.initial_report || {};
   const inv = incident.investigation || incident.incident_investigation || {};
+  const contractorVal = incident.contractor || incident.contractorsInvolved || hu.contractorsInvolved || hu.contractor || "—";
+  const subContractorVal = String(incident.subContractor || incident.sub_contractor || hu.subContractor || hu.sub_contractor || "").trim();
 
   const isTruthy = (v) => v === true || v === 1 || v === '1' || String(v).toLowerCase() === 'true';
 
@@ -846,7 +848,13 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                       </tr>
                       <tr>
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Contractor(s) involved:</td>
-                        <td colSpan="3" style={{ padding: 6, border: "1px solid #cbd5e1" }}>{incident.contractor || hu.contractorsInvolved || hu.contractor || "—"}</td>
+                        <td colSpan={subContractorVal ? undefined : "3"} style={{ padding: 6, border: "1px solid #cbd5e1" }}>{contractorVal}</td>
+                        {subContractorVal && (
+                          <>
+                            <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Sub Contractor:</td>
+                            <td style={{ padding: 6, border: "1px solid #cbd5e1" }}>{subContractorVal}</td>
+                          </>
+                        )}
                       </tr>
                       <tr>
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Further Investigation:</td>
@@ -1027,7 +1035,13 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                       </tr>
                       <tr>
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Contractor(s) involved:</td>
-                        <td colSpan="3" style={{ padding: 6, border: "1px solid #cbd5e1" }}>{incident.contractor || hu.contractorsInvolved || hu.contractor || "—"}</td>
+                        <td colSpan={subContractorVal ? undefined : "3"} style={{ padding: 6, border: "1px solid #cbd5e1" }}>{contractorVal}</td>
+                        {subContractorVal && (
+                          <>
+                            <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Sub Contractor:</td>
+                            <td style={{ padding: 6, border: "1px solid #cbd5e1" }}>{subContractorVal}</td>
+                          </>
+                        )}
                       </tr>
                       <tr>
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Further Investigation:</td>
@@ -1319,6 +1333,14 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Investigation Level:</td>
                         <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 700 }}>{inv.investigationLevel || incident.investigationLevel || "L2"}</td>
                       </tr>
+                      {subContractorVal && (
+                        <tr>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Contractor(s) involved:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1" }}>{contractorVal}</td>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Sub Contractor:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1" }}>{subContractorVal}</td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
 

@@ -291,6 +291,11 @@ export async function generateObservationClientPdf(data, fileName = "Safety_Obse
           <td style="background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0;">Reported By</td>
           <td style="padding: 5px 8px; border: 1px solid #e2e8f0;">${obs.createdByUserName || "Safety Inspector"} (${obs.createdByRole || "DEPARTMENT"})</td>
         </tr>
+        ${String(obs.subContractor || obs.sub_contractor || "").trim() ? `
+        <tr>
+          <td style="background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0;">Sub Contractor</td>
+          <td colspan="3" style="padding: 5px 8px; border: 1px solid #e2e8f0;">${String(obs.subContractor || obs.sub_contractor || "").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")}</td>
+        </tr>` : ""}
       </table>
     </div>
 

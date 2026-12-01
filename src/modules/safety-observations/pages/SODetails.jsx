@@ -11,6 +11,7 @@ import { validateUploadFiles, extractApiErrorMessage } from "../../../utils/file
 import { usePublicView } from "../../../context/PublicViewContext";
 import { publicViewService } from "../../../services/publicViewService";
 import "../../../styles/module-shared.css";
+import { resolveLocationMapUrl, handleLocationMapError } from "../../../utils/locationMapUrl";
 
 const getFileAttachmentInfo = (p) => {
   if (!p) return { isDoc: false, type: "FILE", name: "File", color: "#64748b", bg: "#f1f5f9" };
@@ -36,20 +37,6 @@ const getFileAttachmentInfo = (p) => {
   return { isDoc: false, type: "IMG", name, color: "#3b82f6", bg: "#f8fafc", border: "#e2e8f0" };
 };
 
-const resolveLocationMapUrl = (p) => {
-  if (!p || typeof p !== "string") return "";
-  const trimmed = p.trim();
-  if (!trimmed) return "";
-  if (trimmed.startsWith("data:") || trimmed.startsWith("blob:")) return trimmed;
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
-  const baseUrl = (API_BASE_URL || import.meta.env?.VITE_API_BASE_URL || import.meta.env?.VITE_API_URL || "").replace(/\/+$/, "");
-  const cleanPath = trimmed.replace(/\\/g, "/").replace(/^\/+/, "");
-  if (cleanPath.startsWith("location-maps/") || cleanPath.startsWith("uploads/location-maps/")) {
-    return `${baseUrl}/${cleanPath}`;
-  }
-  const filename = cleanPath.split("/").pop() || cleanPath;
-  return `${baseUrl}/location-maps/${filename}`;
-};
 
 function SODetails() {
   const { id } = useParams();
@@ -746,12 +733,10 @@ function SODetails() {
                 >
                   <div style={{ background: "#ffffff", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: "6px", overflow: "hidden", width: "100%", display: "flex", justifyContent: "center" }}>
                     <img
-                      src={resolveLocationMapUrl(obs.locationMapImage)}
+                      src={resolveLocationMapUrl(obs.locationMapImage, API_BASE_URL)}
                       alt="Location Floor Map"
                       style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
-                      onError={(e) => {
-                        e.currentTarget.style.display = "none";
-                      }}
+                      onError={(e) => handleLocationMapError(e, obs.locationMapImage, API_BASE_URL)}
                     />
                   </div>
                 </a>

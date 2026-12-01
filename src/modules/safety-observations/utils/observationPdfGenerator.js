@@ -2,6 +2,7 @@ import html2pdf from "html2pdf.js";
 import nneLogoImg from "../../../assets/images/nne_logo.png";
 import projectLogoImg from "../../../assets/images/Logo.jpeg";
 import { API_BASE_URL } from "../../../services/api";
+import { resolveLocationMapUrl } from "../../../utils/locationMapUrl";
 
 /**
  * Client-side PDF generator for Safety Observations
@@ -119,7 +120,7 @@ export async function generateObservationClientPdf(data, fileName = "Safety_Obse
   const photos = (await Promise.all(rawPhotos.map((p) => toBase64(resolvePhotoUrl(p), 600)))).filter(Boolean);
   const resolutionPhotos = (await Promise.all(rawResolutionPhotos.map((p) => toBase64(resolvePhotoUrl(p), 600)))).filter(Boolean);
   const closureSignature = obs.closureSignature ? await toBase64(resolvePhotoUrl(obs.closureSignature), 400) : "";
-  const locationMapImage = obs.locationMapImage ? await toBase64(resolvePhotoUrl(obs.locationMapImage), 1200) : "";
+  const locationMapImage = obs.locationMapImage ? await toBase64(resolveLocationMapUrl(obs.locationMapImage, API_BASE_URL), 1200) : "";
 
   let closedByName = obs.closedBy;
   if (!closedByName || closedByName.trim() === "HSE Department" || closedByName.trim() === "HSE Lead / Site Manager") {

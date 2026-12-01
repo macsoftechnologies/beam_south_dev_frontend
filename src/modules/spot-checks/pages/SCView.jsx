@@ -7,27 +7,7 @@ import { publicViewService } from "../../../services/publicViewService";
 import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import Swal from "sweetalert2";
 import "./SCView.css";
-
-const resolveLocationMapUrl = (raw) => {
-  if (!raw || typeof raw !== 'string') return '';
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
-
-  const envBase = (
-    import.meta.env.VITE_API_BASE_URL ||
-    import.meta.env.VITE_API_URL ||
-    ''
-  ).replace(/\/+$/, '');
-
-  const clean = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (clean.startsWith('location-maps/') || clean.startsWith('uploads/location-maps/')) {
-    return `${envBase}/${clean}`;
-  }
-  const filename = clean.split('/').pop() || clean;
-  return `${envBase}/location-maps/${filename}`;
-};
+import { resolveLocationMapUrl, handleLocationMapError } from "../../../utils/locationMapUrl";
 
 export default function SCView() {
   const { id } = useParams();
@@ -426,9 +406,7 @@ export default function SCView() {
                   src={resolveLocationMapUrl(spotCheck.locationMapImage)}
                   alt="Location Floor Map"
                   style={{ width: "100%", maxHeight: "520px", objectFit: "contain", display: "block" }}
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                  }}
+                  onError={(e) => handleLocationMapError(e, spotCheck.locationMapImage)}
                 />
               </div>
             </div>

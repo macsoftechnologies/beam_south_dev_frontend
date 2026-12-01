@@ -25,6 +25,7 @@ import { publicViewService } from "../../../services/publicViewService";
 import "../../../styles/module-shared.css";
 import "./IMDetails.css";
 import { AnalogTimePicker } from "./IMCreate";
+import { resolveLocationMapUrl, handleLocationMapError } from "../../../utils/locationMapUrl";
 
 const getAttachmentUrl = (url) => {
   if (!url) return "#";
@@ -40,26 +41,6 @@ const getAttachmentUrl = (url) => {
   return `${baseUrl}/${clean}`;
 };
 
-const resolveLocationMapUrl = (raw) => {
-  if (!raw || typeof raw !== 'string') return '';
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
-
-  const envBase = (
-    import.meta.env.VITE_API_BASE_URL ||
-    import.meta.env.VITE_API_URL ||
-    ''
-  ).replace(/\/+$/, '');
-
-  const clean = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (clean.startsWith('location-maps/') || clean.startsWith('uploads/location-maps/')) {
-    return `${envBase}/${clean}`;
-  }
-  const filename = clean.split('/').pop() || clean;
-  return `${envBase}/location-maps/${filename}`;
-};
 
 const getFileAttachmentInfo = (p) => {
   if (!p) return { isDoc: false, type: "FILE", name: "File", color: "#64748b", bg: "#f1f5f9" };
@@ -775,17 +756,17 @@ export default function IMDetails() {
       showSuccess("Downloading incident PDF report from backend...");
       const blobData = isPublicReadOnly
         ? await publicViewService.exportPublicPdfBlob(
-            "incident-management",
-            incId,
-            shareToken,
-            { form: "all", includeWitnesses, includeAttachments },
-            (progress) => {
-              if (progress?.label) setPdfDownloadLabel(progress.label);
-            }
-          )
-        : await exportIncidentPdf(incId, "all", includeWitnesses, includeAttachments, (progress) => {
+          "incident-management",
+          incId,
+          shareToken,
+          { form: "all", includeWitnesses, includeAttachments },
+          (progress) => {
             if (progress?.label) setPdfDownloadLabel(progress.label);
-          });
+          }
+        )
+        : await exportIncidentPdf(incId, "all", includeWitnesses, includeAttachments, (progress) => {
+          if (progress?.label) setPdfDownloadLabel(progress.label);
+        });
 
       const caseNo = incObj?.caseNumber || incObj?.id || id;
       triggerBlobDownload(blobData, `Incident_Report_${caseNo}_All_Forms.pdf`);
@@ -868,17 +849,17 @@ export default function IMDetails() {
       showSuccess(`Downloading ${formTitle} PDF...`);
       const blobData = isPublicReadOnly
         ? await publicViewService.exportPublicPdfBlob(
-            "incident-management",
-            incId,
-            shareToken,
-            { form: formKey, includeWitnesses, includeAttachments },
-            (progress) => {
-              if (progress?.label) setFormDownloadLabel(progress.label);
-            }
-          )
-        : await exportIncidentPdf(incId, formKey, includeWitnesses, includeAttachments, (progress) => {
+          "incident-management",
+          incId,
+          shareToken,
+          { form: formKey, includeWitnesses, includeAttachments },
+          (progress) => {
             if (progress?.label) setFormDownloadLabel(progress.label);
-          });
+          }
+        )
+        : await exportIncidentPdf(incId, formKey, includeWitnesses, includeAttachments, (progress) => {
+          if (progress?.label) setFormDownloadLabel(progress.label);
+        });
 
       const caseNo = incObj?.caseNumber || incObj?.id || id;
       const suffix = formKey === "headsUp" ? "Form1_HeadsUp" : formKey === "initialReport" ? "Form2_InitialReport" : "Form3_Investigation";
@@ -3863,7 +3844,7 @@ export default function IMDetails() {
     }
     filename = filename.replace(/^\/+/, "");
 
-    const baseUrl = (import.meta.env?.VITE_API_BASE_URL || 'https://api.beam.safesiteworks.com/m3south').replace(/\/+$/, '');
+    const baseUrl = (import.meta.env?.VITE_API_BASE_URL || 'https://api.beam.safesiteworks.com/development/m3south').replace(/\/+$/, '');
     return `${baseUrl}/signatures/${filename}`;
   };
 
@@ -4786,9 +4767,7 @@ export default function IMDetails() {
                           src={resolveLocationMapUrl(incident.locationMapImage || huLocationMapImage)}
                           alt="Location Floor Map"
                           style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
+                          onError={(e) => handleLocationMapError(e, incident.locationMapImage || huLocationMapImage)}
                         />
                       </div>
                     </a>
@@ -6001,9 +5980,7 @@ export default function IMDetails() {
                             src={resolveLocationMapUrl(huLocationMapImage || incident.locationMapImage)}
                             alt="Location Floor Map"
                             style={{ width: "100%", maxHeight: "500px", objectFit: "contain", display: "block" }}
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
+                            onError={(e) => handleLocationMapError(e, huLocationMapImage || incident.locationMapImage)}
                           />
                         </div>
                       </a>

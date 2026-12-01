@@ -755,6 +755,12 @@ export default function SCView() {
                   <span className="sc-meta-label">Company:</span>
                   <span className="sc-meta-value">{spotCheck.foremanCompany || "-"}</span>
                 </div>
+                {spotCheck.foremanSubContractor && (
+                  <div className="sc-meta-item">
+                    <span className="sc-meta-label">Sub Contractor:</span>
+                    <span className="sc-meta-value" style={{ fontWeight: 600 }}>{spotCheck.foremanSubContractor}</span>
+                  </div>
+                )}
                 <div className="sc-meta-item">
                   <span className="sc-meta-label">Date:</span>
                   <span className="sc-meta-value">{formatDate(spotCheck.foremanDate)}</span>

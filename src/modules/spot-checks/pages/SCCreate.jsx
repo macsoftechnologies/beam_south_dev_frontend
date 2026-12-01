@@ -235,6 +235,7 @@ export default function SCCreate() {
     // Signatures
     foremanName: "",
     foremanCompany: "",
+    foremanSubContractor: "",
     foremanDate: "",
     foremanSignature: "",
     attachments: [{ desc: "", attached: "N/A" }],
@@ -564,6 +565,7 @@ export default function SCCreate() {
         otherTopic: form.chk2_1 === "Yes" ? (form.otherTopic || "") : "",
         chk2_1_5: form.chk2_1 === "Yes" ? (form.chk2_1_5 || "") : "",
         explainNoBriefing: form.chk2_1 === "No" ? (form.explainNoBriefing || "") : "",
+        foremanSubContractor: form.foremanSubContractor ? form.foremanSubContractor.trim() : undefined,
         foremanDate: sanitizeDateVal(form.foremanDate),
         inspectorDate: sanitizeDateVal(form.inspectorDate) || todayDenmark,
         buildingId: building ? Number(building) : undefined,
@@ -1154,7 +1156,19 @@ export default function SCCreate() {
               </tr>
               <tr>
                 <td className="sc-td-label">Date</td>
-                <td colSpan="3"><input type="date" className="mod-form-input" style={{ maxWidth: "200px" }} name="foremanDate" value={form.foremanDate} onChange={handleChange} /></td>
+                <td><input type="date" className="mod-form-input" style={{ maxWidth: "200px" }} name="foremanDate" value={form.foremanDate} onChange={handleChange} /></td>
+                <td className="sc-td-label">
+                  Sub Contractor <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 400 }}>(Optional)</span>
+                </td>
+                <td>
+                  <input
+                    className="mod-form-input"
+                    name="foremanSubContractor"
+                    value={form.foremanSubContractor || ""}
+                    onChange={handleChange}
+                    placeholder="e.g. Subcontractor company name"
+                  />
+                </td>
               </tr>
             </tbody>
           </table>

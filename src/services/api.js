@@ -55,9 +55,10 @@ api.interceptors.response.use(
         const url = error?.config?.url || "";
         const isAuthEndpoint = /\/auth\/(verify-otp|login|forgot-password|reset-password|change-password)/i.test(url);
         const isAuthPage = isOnPath("/login") || isOnPath("/otp") || isOnPath("/forgot-password");
+        const isPublicViewPage = window.location.pathname.includes("/readonly/") || window.location.pathname.includes("/public/view/") || /^public-view\//i.test(url);
 
-        // Handle 401 Unauthorized globally by logging out and redirecting (except for auth/OTP operations)
-        if (error?.response?.status === 401 && !isAuthEndpoint && !isAuthPage) {
+        // Handle 401 Unauthorized globally by logging out and redirecting (except for auth/OTP or public share views)
+        if (error?.response?.status === 401 && !isAuthEndpoint && !isAuthPage && !isPublicViewPage) {
             localStorage.removeItem("user");
             localStorage.removeItem("UserType");
             localStorage.removeItem("token");

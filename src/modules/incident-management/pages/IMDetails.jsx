@@ -20,6 +20,8 @@ import { getDenmarkDateString, parseUTCToDate, parseCopenhagenDateTime, formatTo
 import { triggerBlobDownload } from "../../../utils/pdfDownload";
 import { validateUploadFiles, extractApiErrorMessage } from "../../../utils/fileUploadValidation";
 import { getPreferredCameraStream } from "../../../utils/cameraUtils";
+import { usePublicView } from "../../../context/PublicViewContext";
+import { publicViewService } from "../../../services/publicViewService";
 import "../../../styles/module-shared.css";
 import "./IMDetails.css";
 import { AnalogTimePicker } from "./IMCreate";
@@ -514,7 +516,7 @@ const getLoggedInUserObj = () => {
   }
 };
 
-const isObserverUser = () => {
+const checkObserverUser = () => {
   try {
     const u = localStorage.getItem("user");
     const userType = localStorage.getItem("UserType") || "";
@@ -533,7 +535,7 @@ const isObserverUser = () => {
   }
 };
 
-const isContractorUser = () => {
+const checkContractorUser = () => {
   try {
     const u = localStorage.getItem("user");
     const userType = localStorage.getItem("UserType") || "";
@@ -547,9 +549,9 @@ const isContractorUser = () => {
   }
 };
 
-const isNneUser = () => {
-  if (isObserverUser()) return false;
-  if (isContractorUser()) return false;
+const checkNneUser = () => {
+  if (checkObserverUser()) return false;
+  if (checkContractorUser()) return false;
   try {
     const u = localStorage.getItem("user");
     if (!u) return true;
@@ -590,14 +592,14 @@ const isNneUser = () => {
       username.includes("nne")
     ) return true;
 
-    return !isContractorUser();
+    return !checkContractorUser();
   } catch (e) {
     return true;
   }
 };
 
-const isAdminUser = () => {
-  if (isObserverUser()) return false;
+const checkAdminUser = () => {
+  if (checkObserverUser()) return false;
   try {
     const u = localStorage.getItem("user");
     const userType = localStorage.getItem("UserType") || "";
@@ -661,6 +663,12 @@ const parseEnvOptions = (val) => {
 export default function IMDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { isPublicReadOnly, shareToken, prefetchedData } = usePublicView();
+
+  const isObserverUser = () => isPublicReadOnly || checkObserverUser();
+  const isContractorUser = () => !isPublicReadOnly && checkContractorUser();
+  const isNneUser = () => !isPublicReadOnly && checkNneUser();
+  const isAdminUser = () => !isPublicReadOnly && checkAdminUser();
 
   const [rawIncident, setRawIncident] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -765,9 +773,19 @@ export default function IMDetails() {
       setDownloadingPdf(true);
       setPdfDownloadLabel("Generating...");
       showSuccess("Downloading incident PDF report from backend...");
-      const blobData = await exportIncidentPdf(incId, "all", includeWitnesses, includeAttachments, (progress) => {
-        if (progress?.label) setPdfDownloadLabel(progress.label);
-      });
+      const blobData = isPublicReadOnly
+        ? await publicViewService.exportPublicPdfBlob(
+            "incident-management",
+            incId,
+            shareToken,
+            { form: "all", includeWitnesses, includeAttachments },
+            (progress) => {
+              if (progress?.label) setPdfDownloadLabel(progress.label);
+            }
+          )
+        : await exportIncidentPdf(incId, "all", includeWitnesses, includeAttachments, (progress) => {
+            if (progress?.label) setPdfDownloadLabel(progress.label);
+          });
 
       const caseNo = incObj?.caseNumber || incObj?.id || id;
       triggerBlobDownload(blobData, `Incident_Report_${caseNo}_All_Forms.pdf`);
@@ -848,9 +866,19 @@ export default function IMDetails() {
       setDownloadingForm(formKey);
       setFormDownloadLabel("Generating...");
       showSuccess(`Downloading ${formTitle} PDF...`);
-      const blobData = await exportIncidentPdf(incId, formKey, includeWitnesses, includeAttachments, (progress) => {
-        if (progress?.label) setFormDownloadLabel(progress.label);
-      });
+      const blobData = isPublicReadOnly
+        ? await publicViewService.exportPublicPdfBlob(
+            "incident-management",
+            incId,
+            shareToken,
+            { form: formKey, includeWitnesses, includeAttachments },
+            (progress) => {
+              if (progress?.label) setFormDownloadLabel(progress.label);
+            }
+          )
+        : await exportIncidentPdf(incId, formKey, includeWitnesses, includeAttachments, (progress) => {
+            if (progress?.label) setFormDownloadLabel(progress.label);
+          });
 
       const caseNo = incObj?.caseNumber || incObj?.id || id;
       const suffix = formKey === "headsUp" ? "Form1_HeadsUp" : formKey === "initialReport" ? "Form2_InitialReport" : "Form3_Investigation";
@@ -913,10 +941,11 @@ export default function IMDetails() {
   const [userContact, setUserContact] = useState(getUserContactDetails);
 
   useEffect(() => {
+    if (isPublicReadOnly) return;
     fetchCurrentUserContact().then(c => {
       if (c) setUserContact(c);
     });
-  }, []);
+  }, [isPublicReadOnly]);
   const [huSignature, setHuSignature] = useState(false);
   const [huSubmittedTime, setHuSubmittedTime] = useState("");
 
@@ -1573,6 +1602,17 @@ export default function IMDetails() {
   };
 
   useEffect(() => {
+    if (isPublicReadOnly && prefetchedData?.lookups) {
+      const { contractors, buildings, floors, rooms } = prefetchedData.lookups;
+      setContractorsList(Array.isArray(contractors) ? contractors : []);
+      const sortedB = Array.isArray(buildings)
+        ? [...buildings].sort((a, b) => (a.building_name || a.name || "").localeCompare(b.building_name || b.name || "", undefined, { numeric: true, sensitivity: 'base' }))
+        : [];
+      setBuildingsList(sortedB);
+      setFloorsList(Array.isArray(floors) ? floors : []);
+      setRoomsList(Array.isArray(rooms) ? rooms : []);
+      return;
+    }
     const fetchSelectors = async () => {
       try {
         const [cRes, bRes, fRes, rRes] = await Promise.all([
@@ -1595,7 +1635,7 @@ export default function IMDetails() {
       }
     };
     fetchSelectors();
-  }, []);
+  }, [isPublicReadOnly, prefetchedData]);
 
   const selectedPdf = React.useMemo(() => {
     if (!huBuildingId || !huFloorLevel) return "";
@@ -1659,7 +1699,9 @@ export default function IMDetails() {
   React.useEffect(() => {
     const fetchIncident = async () => {
       try {
-        const data = await getIncidentById(id);
+        const data = (isPublicReadOnly && prefetchedData?.data)
+          ? prefetchedData.data
+          : await getIncidentById(id);
         const resData = data?.data || data;
         setRawIncident(resData);
 
@@ -1731,7 +1773,7 @@ export default function IMDetails() {
       }
     };
     fetchIncident();
-  }, [id]);
+  }, [id, isPublicReadOnly, prefetchedData]);
 
   React.useEffect(() => {
     if (rawIncident) {
@@ -2570,6 +2612,13 @@ export default function IMDetails() {
 
   const loadActions = async () => {
     if (!id) return;
+    if (isPublicReadOnly) {
+      const all = prefetchedData?.actionItems || prefetchedData?.data?.actionItems || [];
+      const correctiveOnly = all.filter(a => a.actionType === 'CORRECTIVE' || a.actionType === 'INVESTIGATION' || (!a.actionType && !a.timeImplemented));
+      setActionsList(correctiveOnly);
+      setLoadingActions(false);
+      return;
+    }
     setLoadingActions(true);
     try {
       const res = await getActionItems(id);
@@ -2588,7 +2637,7 @@ export default function IMDetails() {
     if (id) {
       loadActions();
     }
-  }, [id]);
+  }, [id, isPublicReadOnly, prefetchedData]);
 
   useEffect(() => {
     if (activeTab === "investigation" && !invDetails) {
@@ -3083,7 +3132,9 @@ export default function IMDetails() {
       <div className="mod-page">
         <div className="mod-card" style={{ padding: "60px 32px", textAlign: "center" }}>
           <p style={{ color: "var(--text-muted)" }}>Incident <strong>{id}</strong> not found.</p>
-          <button className="mod-btn-primary im-btn-primary" style={{ marginTop: 16 }} onClick={() => navigate("/incident-management/list")}>← Back to List</button>
+          {!isPublicReadOnly && (
+            <button className="mod-btn-primary im-btn-primary" style={{ marginTop: 16 }} onClick={() => navigate("/incident-management/list")}>← Back to List</button>
+          )}
         </div>
       </div>
     );
@@ -4230,12 +4281,14 @@ export default function IMDetails() {
       </div>
       {/* ── End Print-only Header ── */}
 
-      <div className="hide-on-print" style={{ marginBottom: "16px", display: "flex", justifyContent: "flex-end" }}>
-        <button onClick={() => navigate("/incident-management/list")} style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "8px 16px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-main)", fontWeight: 600, fontSize: "13px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-          Back to Incidents List
-        </button>
-      </div>      <div className="inc-head" style={{ background: "var(--bg-card, #fff)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "0 4px 12px rgba(0,0,0,0.03)", marginBottom: "32px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "20px" }}>
+      {!isPublicReadOnly && (
+        <div className="hide-on-print" style={{ marginBottom: "16px", display: "flex", justifyContent: "flex-end" }}>
+          <button onClick={() => navigate("/incident-management/list")} style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "8px 16px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-main)", fontWeight: 600, fontSize: "13px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+            Back to Incidents List
+          </button>
+        </div>
+      )}      <div className="inc-head" style={{ background: "var(--bg-card, #fff)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "0 4px 12px rgba(0,0,0,0.03)", marginBottom: "32px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "20px" }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px", flexWrap: "wrap" }}>
             <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-muted)", background: "var(--bg-dark)", padding: "4px 10px", borderRadius: "6px", border: "1px solid var(--border-color)" }}>{incident.caseNumber || incident.id}</span>
@@ -4267,6 +4320,7 @@ export default function IMDetails() {
             </svg>
             {downloadingPdf ? pdfDownloadLabel : "Export PDF"}
           </button>
+
 
           {isClosed && (isNneUser() || isAdminUser()) && !isContractorUser() && (
             <button
@@ -6179,7 +6233,7 @@ export default function IMDetails() {
             </div>
           )}
 
-          {isHuPendingReview && !isContractorUser() && !isClosed && (
+          {isHuPendingReview && !isContractorUser() && !isObserverUser() && !isClosed && (
             <div className="mod-card mb-4" id="headsUp-review-section">
               <div className="mod-card-header"><span className="mod-card-title">Review: Heads-Up Notification</span></div>
               <div className="mod-card-body">
@@ -7876,7 +7930,7 @@ export default function IMDetails() {
                 </fieldset>
 
                 {/* Review & Sign-Off Section if submitted and pending approval */}
-                {initialReportSubmitted && isIrPendingReview && !isClosed && !isContractorUser() && (
+                {initialReportSubmitted && isIrPendingReview && !isClosed && !isContractorUser() && !isObserverUser() && (
                   <div className="mod-card mb-4" id="initialReport-review-section" style={{ marginTop: 24, borderTop: "3px solid var(--accent-primary, #3b82f6)" }}>
                     <div className="mod-card-header"><span className="mod-card-title">Review & Sign-Off: Initial Incident Report</span></div>
                     <div className="mod-card-body">
@@ -10086,7 +10140,7 @@ export default function IMDetails() {
                 </fieldset>
 
                 {/* Review & Sign-Off Section if submitted and pending approval */}
-                {investigationSubmitted && isInvPendingReview && !isClosed && !isContractorUser() && (
+                {investigationSubmitted && isInvPendingReview && !isClosed && !isContractorUser() && !isObserverUser() && (
                   <div className="mod-card mb-4" id="investigation-review-section" style={{ marginTop: 24, borderTop: "3px solid var(--accent-primary, #3b82f6)" }}>
                     <div className="mod-card-header">
                       <span className="mod-card-title">Review & Sign-Off: Investigation Report</span>

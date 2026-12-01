@@ -8,6 +8,8 @@ import { API_BASE_URL } from "../../../services/api";
 import { formatToDenmark24Hour } from "../../../utils/dateUtils";
 import { showError } from "../../../components/common/Toast/Toast";
 import { validateUploadFiles, extractApiErrorMessage } from "../../../utils/fileUploadValidation";
+import { usePublicView } from "../../../context/PublicViewContext";
+import { publicViewService } from "../../../services/publicViewService";
 import "../../../styles/module-shared.css";
 
 const getFileAttachmentInfo = (p) => {
@@ -83,21 +85,23 @@ function SODetails() {
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfDownloadLabel, setPdfDownloadLabel] = useState("Downloading...");
 
+  const { isPublicReadOnly, shareToken, prefetchedData } = usePublicView();
   const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
   const [userContact, setUserContact] = useState(getUserContactDetails);
 
   useEffect(() => {
+    if (isPublicReadOnly) return;
     fetchCurrentUserContact().then(c => {
       if (c) setUserContact(c);
     });
-  }, []);
+  }, [isPublicReadOnly]);
   const modCtx = useMemo(() => getModuleUserContext("safety-observations", currentUser), [currentUser]);
-  const isContractor = modCtx.isContractor;
-  const isDepartment = modCtx.isDepartment;
-  const isAdmin = modCtx.isAdmin;
-  const isObserver = modCtx.isObserver;
-  const isDeptOrAdmin = (isAdmin || isDepartment) && !isContractor && !isObserver;
-  const isReadOnly = isObserver;
+  const isContractor = !isPublicReadOnly && modCtx.isContractor;
+  const isDepartment = !isPublicReadOnly && modCtx.isDepartment;
+  const isAdmin = !isPublicReadOnly && modCtx.isAdmin;
+  const isObserver = isPublicReadOnly || modCtx.isObserver;
+  const isDeptOrAdmin = !isPublicReadOnly && (isAdmin || isDepartment) && !isContractor && !isObserver;
+  const isReadOnly = isPublicReadOnly || isObserver;
   const contractorId = modCtx.contractorId;
   const rawRole = (localStorage.getItem("UserType") || currentUser?.role || currentUser?.userType || currentUser?.user_type || "").toUpperCase();
 
@@ -153,6 +157,16 @@ function SODetails() {
   };
 
   useEffect(() => {
+    if (isPublicReadOnly && prefetchedData?.data) {
+      setData(prefetchedData.data);
+      const prefContractors = prefetchedData?.lookups?.contractors;
+      if (Array.isArray(prefContractors)) {
+        setContractorsList(prefContractors);
+      }
+      setLoading(false);
+      return;
+    }
+
     fetchDetails();
     async function loadContractors() {
       try {
@@ -167,7 +181,7 @@ function SODetails() {
       }
     }
     loadContractors();
-  }, [id]);
+  }, [id, isPublicReadOnly, prefetchedData]);
 
   if (loading) {
     return (
@@ -353,9 +367,15 @@ function SODetails() {
       setIsDownloadingPdf(true);
       setPdfDownloadLabel("Generating...");
       const fileName = `${obs.observationNumber || `SO-${obs.id}`}_Safety_Observation.pdf`;
-      await observationService.downloadObservationPdf(obs.id, fileName, data, (progress) => {
-        if (progress?.label) setPdfDownloadLabel(progress.label);
-      });
+      if (isPublicReadOnly) {
+        await publicViewService.downloadPublicPdf("safety-observations", obs.id, shareToken, fileName, {}, (progress) => {
+          if (progress?.label) setPdfDownloadLabel(progress.label);
+        });
+      } else {
+        await observationService.downloadObservationPdf(obs.id, fileName, data, (progress) => {
+          if (progress?.label) setPdfDownloadLabel(progress.label);
+        });
+      }
     } catch (err) {
       console.error("Download observation PDF failed:", err);
       alert(err?.message || "Failed to download Observation PDF.");
@@ -367,12 +387,14 @@ function SODetails() {
 
   return (
     <div className="mod-page">
-      <div className="hide-on-print" style={{ marginBottom: "16px", display: "flex", justifyContent: "flex-end" }}>
-        <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/safety-observations/dashboard"))} style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "8px 16px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-main)", fontWeight: 600, fontSize: "13px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-          Back to Observations
-        </button>
-      </div>
+      {!isPublicReadOnly && (
+        <div className="hide-on-print" style={{ marginBottom: "16px", display: "flex", justifyContent: "flex-end" }}>
+          <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/safety-observations/dashboard"))} style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "8px 16px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-main)", fontWeight: 600, fontSize: "13px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+            Back to Observations
+          </button>
+        </div>
+      )}
 
       <div className="mod-page-header-row" style={{ background: "var(--bg-card, #fff)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03)", marginTop: "16px" }}>
         <div style={{ flex: "1 1 min-content" }}>
@@ -423,6 +445,7 @@ function SODetails() {
             </svg>
             {isDownloadingPdf ? pdfDownloadLabel : "Download PDF"}
           </button>
+
 
           {/* Department & Admin Edit Observation Option (or creator contractor if currently assigned, disabled when CLOSED or ESCALATED) */}
           {String(obs.status || "").toUpperCase() !== "CLOSED" && String(obs.status || "").toUpperCase() !== "ESCALATED" && !isReadOnly && (

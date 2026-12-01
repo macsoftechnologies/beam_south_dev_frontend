@@ -6,6 +6,8 @@ import { showSuccess, showError } from '../../../components/common/Toast/Toast';
 import Swal from 'sweetalert2';
 import { parseUTCToDate } from '../../../utils/dateUtils';
 import { getModuleUserContext } from '../../../utils/modulePermissions';
+import { usePublicView } from '../../../context/PublicViewContext';
+import { publicViewService } from '../../../services/publicViewService';
 import "./SIView.css";
 
 const STANDARD_CATEGORIES = [
@@ -51,6 +53,7 @@ export default function SIView() {
   // Lightbox / Image zoom state
   const [previewImage, setPreviewImage] = useState(null);
 
+  const { isPublicReadOnly, shareToken, prefetchedData } = usePublicView();
   const currentUser = React.useMemo(() => {
     try {
       return JSON.parse(localStorage.getItem('user')) || {};
@@ -60,10 +63,25 @@ export default function SIView() {
   }, []);
 
   const siCtx = React.useMemo(() => getModuleUserContext("safety-inspection", currentUser), [currentUser]);
-  const isObserver = siCtx.isObserver;
-  const isReadOnly = isObserver;
+  const isObserver = isPublicReadOnly || siCtx.isObserver;
+  const isReadOnly = isPublicReadOnly || isObserver;
 
   useEffect(() => {
+    if (isPublicReadOnly && prefetchedData?.data) {
+      setInspection(prefetchedData.data);
+      const linked = prefetchedData?.linkedObservations || {};
+      const statusMap = {};
+      const detailsMap = {};
+      Object.entries(linked).forEach(([k, obs]) => {
+        if (obs?.status) statusMap[String(k)] = obs.status;
+        if (obs) detailsMap[String(k)] = obs;
+      });
+      setObsStatusMap(statusMap);
+      setObsDetailsMap(detailsMap);
+      setIsLoading(false);
+      return;
+    }
+
     const fetchDetails = async () => {
       setIsLoading(true);
       setError(null);
@@ -79,11 +97,11 @@ export default function SIView() {
       }
     };
     if (id) fetchDetails();
-  }, [id]);
+  }, [id, isPublicReadOnly, prefetchedData]);
 
   // After inspection loads, fetch the status of every attached observation in parallel
   useEffect(() => {
-    if (!inspection) return;
+    if (isPublicReadOnly || !inspection) return;
     const allIssues = (inspection.items || []).flatMap(item => {
       if (Array.isArray(item.issues)) return item.issues;
       if (typeof item.issues === 'string') {
@@ -139,7 +157,7 @@ export default function SIView() {
 
   // Auto-sync status to backend database if all attached observations are closed but DB is still IN_PROGRESS
   useEffect(() => {
-    if (!inspection || isClosed || !allObsClosed) return;
+    if (!inspection || isClosed || !allObsClosed || isReadOnly) return;
     safetyInspectionService.updateInspection(inspection.id, {
       status: 'CLOSED',
       isCompleted: true,
@@ -182,15 +200,25 @@ export default function SIView() {
     try {
       const refName = inspection.inspectionNumber || `SI-${inspection.id}`;
       const fileName = `${refName}_Safety_Inspection.pdf`;
-      await safetyInspectionService.downloadInspectionPdf(inspection.id, fileName, (progress) => {
-        if (progress?.label) setPdfDownloadLabel(progress.label);
-      });
+      if (isPublicReadOnly) {
+        await publicViewService.downloadPublicPdf("safety-inspection", inspection.id, shareToken, fileName, {}, (progress) => {
+          if (progress?.label) setPdfDownloadLabel(progress.label);
+        });
+      } else {
+        await safetyInspectionService.downloadInspectionPdf(inspection.id, fileName, (progress) => {
+          if (progress?.label) setPdfDownloadLabel(progress.label);
+        });
+      }
       showSuccess("Inspection PDF downloaded successfully");
     } catch (err) {
       console.error("Failed to download inspection PDF:", err);
-      showError("Failed to export PDF directly. Opening browser preview...");
-      const pdfUrl = safetyInspectionService.getPdfUrl(inspection.id);
-      window.open(pdfUrl, '_blank');
+      if (isPublicReadOnly) {
+        showError("Failed to export PDF.");
+      } else {
+        showError("Failed to export PDF directly. Opening browser preview...");
+        const pdfUrl = safetyInspectionService.getPdfUrl(inspection.id);
+        window.open(pdfUrl, '_blank');
+      }
     } finally {
       setIsDownloadingPdf(false);
       setPdfDownloadLabel("Downloading...");
@@ -246,6 +274,19 @@ export default function SIView() {
     setIsLoadingObs(true);
     setSelectedObs(null);
 
+    if (isPublicReadOnly) {
+      const cached = obsDetailsMap[String(lookupKey)];
+      setSelectedObs(
+        cached || {
+          observationNumber: iss.id || iss.observationNumber || "SO-Record",
+          findingDescription: iss.text || iss.subject || "No detailed description available.",
+          observationType: iss.type ? iss.type.toUpperCase() : "GENERAL"
+        }
+      );
+      setIsLoadingObs(false);
+      return;
+    }
+
     try {
       const data = await observationService.getObservationDetails(lookupKey);
       const obsData = data?.observation || data;
@@ -299,6 +340,9 @@ export default function SIView() {
 
     // For safety inspection photos, route to the backend controller endpoint `photo-preview?file=...`
     // This query-based route completely bypasses aaPanel Nginx's static image intercept rule
+    if (isPublicReadOnly) {
+      return publicViewService.getPublicInspectionPhotoUrl(inspection?.id || id, filename, shareToken);
+    }
     return `${envBase}/safety-inspections/photo-preview?file=${encodeURIComponent(filename)}`;
   };
 
@@ -424,9 +468,11 @@ export default function SIView() {
           </div>
         </div>
         <div className="siview-hero-actions">
-          <button className="siview-btn-back" onClick={() => navigate('/safety-inspection/list')}>
-            <i className="ti ti-arrow-left"></i> Back to List
-          </button>
+          {!isPublicReadOnly && (
+            <button className="siview-btn-back" onClick={() => navigate('/safety-inspection/list')}>
+              <i className="ti ti-arrow-left"></i> Back to List
+            </button>
+          )}
           {!isReadOnly && !effectiveClosed && (
             <button
               type="button"

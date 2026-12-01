@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { spotCheckService } from "../../../services/spotCheckService";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
+import { usePublicView } from "../../../context/PublicViewContext";
+import { publicViewService } from "../../../services/publicViewService";
 import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import Swal from "sweetalert2";
 import "./SCView.css";
@@ -30,6 +32,7 @@ const resolveLocationMapUrl = (raw) => {
 export default function SCView() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { isPublicReadOnly, shareToken, prefetchedData } = usePublicView();
   const [spotCheck, setSpotCheck] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -63,15 +66,25 @@ export default function SCView() {
     setPdfDownloadLabel("Generating...");
     try {
       const fileName = `${spotCheck.spotCheckRef || `SC-${spotCheck.id}`}_HSE_Spot_Check.pdf`;
-      await spotCheckService.downloadSpotCheckPdf(spotCheck.id, fileName, includeAttachments, (progress) => {
-        if (progress?.label) setPdfDownloadLabel(progress.label);
-      });
+      if (isPublicReadOnly) {
+        await publicViewService.downloadPublicPdf("spot-checks", spotCheck.id, shareToken, fileName, { includeAttachments }, (progress) => {
+          if (progress?.label) setPdfDownloadLabel(progress.label);
+        });
+      } else {
+        await spotCheckService.downloadSpotCheckPdf(spotCheck.id, fileName, includeAttachments, (progress) => {
+          if (progress?.label) setPdfDownloadLabel(progress.label);
+        });
+      }
       showSuccess("PDF export downloaded successfully");
     } catch (err) {
       console.error('Failed to download spot check PDF:', err);
-      showError("Failed to export PDF directly. Opening browser preview...");
-      const pdfUrl = spotCheckService.getPdfUrl(spotCheck.id, includeAttachments);
-      window.open(pdfUrl, '_blank');
+      if (isPublicReadOnly) {
+        showError("Failed to export PDF.");
+      } else {
+        showError("Failed to export PDF directly. Opening browser preview...");
+        const pdfUrl = spotCheckService.getPdfUrl(spotCheck.id, includeAttachments);
+        window.open(pdfUrl, '_blank');
+      }
     } finally {
       setIsDownloadingPdf(false);
       setPdfDownloadLabel("Exporting...");
@@ -79,6 +92,12 @@ export default function SCView() {
   };
 
   useEffect(() => {
+    if (isPublicReadOnly && prefetchedData?.data) {
+      setSpotCheck(prefetchedData.data);
+      setIsLoading(false);
+      return;
+    }
+
     const fetchDetails = async () => {
       setIsLoading(true);
       setError(null);
@@ -94,7 +113,7 @@ export default function SCView() {
       }
     };
     if (id) fetchDetails();
-  }, [id]);
+  }, [id, isPublicReadOnly, prefetchedData]);
 
   const formatDate = (dateStr) => {
     if (!dateStr) return "-";
@@ -119,9 +138,9 @@ export default function SCView() {
   }, []);
 
   const modCtx = React.useMemo(() => getModuleUserContext("spot-checks", currentUser), [currentUser]);
-  const isContractor = modCtx.isContractor;
-  const isObserver = modCtx.isObserver;
-  const isReadOnly = isContractor || isObserver;
+  const isContractor = !isPublicReadOnly && modCtx.isContractor;
+  const isObserver = isPublicReadOnly || modCtx.isObserver;
+  const isReadOnly = isPublicReadOnly || isContractor || isObserver;
 
 
 
@@ -181,11 +200,13 @@ export default function SCView() {
   return (
     <div className="scview-page">
       {/* ── Top Navigation Bar ── */}
-      <div className="scview-top-nav">
-        <button className="scview-btn-back-link" onClick={() => navigate('/spot-checks/list')}>
-          <i className="ti ti-arrow-left"></i> Back to Spot Checks
-        </button>
-      </div>
+      {!isPublicReadOnly && (
+        <div className="scview-top-nav">
+          <button className="scview-btn-back-link" onClick={() => navigate('/spot-checks/list')}>
+            <i className="ti ti-arrow-left"></i> Back to Spot Checks
+          </button>
+        </div>
+      )}
 
       {/* ── Compact Sleek Header ── */}
       <div className="scview-hero-card">
@@ -333,20 +354,20 @@ export default function SCView() {
                     <span
                       className="sc-badge sc-badge-danger"
                       style={{
-                        cursor: spotCheck.safetyIssueRef ? "pointer" : "default",
+                        cursor: !isPublicReadOnly && spotCheck.safetyIssueRef ? "pointer" : "default",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 4
                       }}
-                      title={spotCheck.safetyIssueRef ? "View Safety Observation Details" : ""}
+                      title={!isPublicReadOnly && spotCheck.safetyIssueRef ? "View Safety Observation Details" : ""}
                       onClick={() => {
-                        if (spotCheck.safetyIssueRef) {
+                        if (!isPublicReadOnly && spotCheck.safetyIssueRef) {
                           navigate(`/safety-observations/details/${spotCheck.safetyIssueRef}`);
                         }
                       }}
                     >
                       Yes ({spotCheck.safetyIssueRef || "Logged"})
-                      {spotCheck.safetyIssueRef && <i className="ti ti-external-link" style={{ fontSize: 10 }}></i>}
+                      {!isPublicReadOnly && spotCheck.safetyIssueRef && <i className="ti ti-external-link" style={{ fontSize: 10 }}></i>}
                     </span>
                   ) : (
                     <span className="sc-badge sc-badge-neutral">No</span>
@@ -602,20 +623,20 @@ export default function SCView() {
                             className="sc-badge sc-badge-danger"
                             style={{
                               fontWeight: 600,
-                              cursor: spotCheck.safetyIssueRef.startsWith("SO") ? "pointer" : "default",
+                              cursor: !isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO") ? "pointer" : "default",
                               display: "inline-flex",
                               alignItems: "center",
                               gap: 4
                             }}
-                            title={spotCheck.safetyIssueRef.startsWith("SO") ? "View Safety Observation Details" : ""}
+                            title={!isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO") ? "View Safety Observation Details" : ""}
                             onClick={() => {
-                              if (spotCheck.safetyIssueRef.startsWith("SO")) {
+                              if (!isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO")) {
                                 navigate(`/safety-observations/details/${spotCheck.safetyIssueRef}`);
                               }
                             }}
                           >
                             {spotCheck.safetyIssueRef}
-                            {spotCheck.safetyIssueRef.startsWith("SO") && (
+                            {!isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO") && (
                               <i className="ti ti-external-link" style={{ fontSize: 11 }}></i>
                             )}
                           </span>

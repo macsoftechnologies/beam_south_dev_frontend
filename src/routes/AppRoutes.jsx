@@ -67,6 +67,7 @@ import ProtectedRoute from "../components/common/ProtectedRoute";
 import PublicRoute from "../components/common/PublicRoute";
 import ListRequest from "../pages/Request/ListRequest/ListRequest";
 import PolygonEditor from "../pages/PolygonEditor/PolygonEditor";
+import PublicRecordView from "../pages/PublicView/PublicRecordView";
 
 function AppRoutes() {
   return (
@@ -79,6 +80,8 @@ function AppRoutes() {
         <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
         <Route path="/otp" element={<PublicRoute><Otp /></PublicRoute>} />
         <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
+        <Route path="/readonly/:module/:id" element={<PublicRecordView />} />
+        <Route path="/public/view/:module/:id" element={<PublicRecordView />} />
         <Route path='/polygons' element={<PolygonEditor />} />
 
         {/* Protected Layout */}

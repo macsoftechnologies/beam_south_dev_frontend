@@ -764,7 +764,7 @@ export default function SODashboard() {
 
   // Export CSV Function for Deep Dive Table
   const handleExportCsv = () => {
-    const dataToExport = filteredDeepDive.length > 0 ? filteredDeepDive : (observations || []);
+    const dataToExport = filteredDeepDive.length > 0 ? filteredDeepDive : (observationsList || []);
     if (!dataToExport || dataToExport.length === 0) return;
 
     const headers = [

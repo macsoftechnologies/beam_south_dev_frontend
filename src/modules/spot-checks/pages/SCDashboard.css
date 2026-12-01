@@ -313,13 +313,15 @@ html[data-theme="dark"] .sc-dashboard-container .dash-filter-date::-webkit-calen
   padding: 6px 10px !important; border: 1px solid var(--border-color); border-radius: 6px !important;
   font-size: 0.75rem !important; background: var(--bg-main); color: var(--text-main) !important; outline: none; height: 30px !important;
 }
-.sc-dashboard-container .table-wrap { overflow-x: auto; max-height: 400px; overflow-y: auto; position: relative; }
+.sc-dashboard-container .table-wrap { overflow-x: auto; min-height: 280px; max-height: 400px; overflow-y: auto; position: relative; }
 .sc-dashboard-container .table-wrap table { width: 100%; border-collapse: collapse; text-align: left; }
 .sc-dashboard-container .table-wrap th {
   padding: 10px 16px !important; font-size: 0.7rem !important; font-weight: 800 !important; text-transform: uppercase; color: var(--text-muted) !important;
   border-bottom: 1px solid var(--border-color); cursor: pointer; letter-spacing: 0.05em; margin: 0 !important;
   position: sticky; top: 0; background: var(--bg-card); z-index: 10;
 }
+.sc-dashboard-container .table-wrap thead tr:first-child th { z-index: 15; }
+.sc-dashboard-container .table-wrap thead tr:nth-child(2) th { position: static; top: auto !important; z-index: 9; }
 .sc-dashboard-container .table-wrap td { padding: 10px 16px !important; font-size: 0.8rem !important; border-bottom: 1px solid var(--border-color); color: var(--text-main) !important; margin: 0 !important; }
 .sc-dashboard-container .table-wrap tr:hover td { background: var(--bg-card-hover, rgba(0,0,0,0.02)); }
 

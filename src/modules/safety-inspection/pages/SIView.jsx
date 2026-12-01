@@ -165,7 +165,7 @@ export default function SIView() {
       remarks: 'Inspection automatically closed (all attached observations resolved/closed)',
       modifiedByUserId: currentUser?.id,
       modifiedByUserName: currentUser?.name || currentUser?.username || 'System Auto-sync',
-      modifiedByUserRole: currentUser?.role || rawRole || 'SYSTEM'
+      modifiedByUserRole: currentUser?.role || siCtx?.effectiveRole || localStorage.getItem('UserType') || 'SYSTEM'
     }).then(async () => {
       const refreshed = await safetyInspectionService.getInspectionDetails(inspection.id);
       setInspection(refreshed);
@@ -253,7 +253,7 @@ export default function SIView() {
         remarks: nextStatus === 'CLOSED' ? 'Safety inspection marked as closed' : 'Safety inspection reopened',
         modifiedByUserId: currentUser?.id,
         modifiedByUserName: currentUser?.name || currentUser?.username || 'Safety Inspector',
-        modifiedByUserRole: currentUser?.role || rawRole || 'DEPARTMENT'
+        modifiedByUserRole: currentUser?.role || siCtx?.effectiveRole || localStorage.getItem('UserType') || 'DEPARTMENT'
       });
       const refreshed = await safetyInspectionService.getInspectionDetails(inspection.id);
       setInspection(refreshed);

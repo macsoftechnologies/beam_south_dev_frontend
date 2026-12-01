@@ -245,6 +245,66 @@ html[data-theme="steel-gray"] .inc-tab:not(.active):hover {
 .chk { display:flex; align-items:flex-start; gap:8px; font-size:13px; color:var(--text-main); cursor:pointer; padding:4px 0; }
 .chk input { margin-top:2px; flex-shrink:0; accent-color:var(--accent-primary); }
 
+/* Keep checked checkboxes and radios bright and high-contrast in disabled Incident Management view mode */
+.inc-tab-panel input[type="checkbox"]:disabled,
+.chk input[type="checkbox"]:disabled {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  margin-top: 2px;
+  border-radius: 3.5px;
+  border: 1.5px solid #cbd5e1;
+  background-color: #ffffff;
+  position: relative;
+  opacity: 1 !important;
+  filter: none !important;
+  cursor: default;
+}
+.inc-tab-panel input[type="checkbox"]:disabled:checked,
+.chk input[type="checkbox"]:disabled:checked {
+  background-color: #2563eb;
+  border-color: #1d4ed8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3.5 8.5 6.5 11.5 12.5 4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px 12px;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.28);
+}
+.chk:has(input[type="checkbox"]:disabled:checked) > span {
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+}
+.inc-tab-panel input[type="radio"]:disabled,
+.chk input[type="radio"]:disabled {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  border-radius: 50%;
+  border: 1.5px solid #cbd5e1;
+  background-color: #ffffff;
+  opacity: 1 !important;
+  filter: none !important;
+  cursor: default;
+}
+.inc-tab-panel input[type="radio"]:disabled:checked,
+.chk input[type="radio"]:disabled:checked {
+  border-color: #2563eb;
+  background-color: #ffffff;
+  box-shadow: inset 0 0 0 3.5px #2563eb;
+}
+[data-theme="dark"] .inc-tab-panel input[type="checkbox"]:disabled:not(:checked),
+[data-theme="dark"] .chk input[type="checkbox"]:disabled:not(:checked),
+[data-theme="dark"] .inc-tab-panel input[type="radio"]:disabled:not(:checked),
+[data-theme="dark"] .chk input[type="radio"]:disabled:not(:checked) {
+  background-color: var(--bg-dark, #1e293b);
+  border-color: var(--border-color, #475569);
+}
+
 /* ── Chips list ── */
 .chip-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; min-height:8px; }
 .chip-item { display:inline-flex; align-items:center; gap:6px; padding:4px 6px 4px 12px; background:var(--color-gray-bg); color:var(--text-main); border-radius:999px; font-size:12px; font-weight:600; }

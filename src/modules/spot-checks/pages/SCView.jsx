@@ -161,9 +161,11 @@ export default function SCView() {
         <i className="ti ti-alert-triangle" style={{ fontSize: "36px", color: "#ef4444" }}></i>
         <h3 style={{ marginTop: "12px", color: "var(--text-main, #0f172a)" }}>Spot Check Not Found</h3>
         <p style={{ color: "var(--text-muted, #64748b)", fontSize: "13.5px" }}>{error || "Could not retrieve the requested record."}</p>
-        <button className="scview-btn-back" style={{ margin: "16px auto 0 auto" }} onClick={() => navigate('/spot-checks/list')}>
-          <i className="ti ti-arrow-left"></i> Back to List
-        </button>
+        {!isPublicReadOnly && (
+          <button className="scview-btn-back" style={{ margin: "16px auto 0 auto" }} onClick={() => navigate('/spot-checks/list')}>
+            <i className="ti ti-arrow-left"></i> Back to List
+          </button>
+        )}
       </div>
     );
   }

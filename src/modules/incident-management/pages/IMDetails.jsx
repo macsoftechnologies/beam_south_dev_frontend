@@ -5163,7 +5163,7 @@ export default function IMDetails() {
           </div>
         </div>
         <div className={`inc-tab-panel ${activeTab === "headsUp" ? "active" : ""}`}>
-          {isEditingHeadsUp && (!headsUpApproved || isReopenedToStep1) ? (
+          {!isObserverUser() && isEditingHeadsUp && (!headsUpApproved || isReopenedToStep1) ? (
             /* ================= EDIT HEADS-UP NOTIFICATION FORM ================= */
             <div className="mod-card mb-4">
               <div className="mod-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
@@ -6429,7 +6429,13 @@ export default function IMDetails() {
             <div className="mod-card" style={{ padding: "80px 32px", textAlign: "center", borderTop: "4px solid var(--accent-primary)" }}>
               <div style={{ fontSize: 20, fontWeight: 700, color: "var(--text-main)", marginBottom: 12 }}>Initial Incident Report (24hr)</div>
               <div style={{ color: "var(--text-muted)", marginBottom: 24, fontSize: 14 }}>The Heads-Up Notification has been approved. You can now begin the 24-hour Initial Incident Report.</div>
-              <button className="mod-btn-primary im-btn-primary" style={{ padding: "10px 24px", fontSize: 14 }} onClick={() => { setInitialReportStarted(true); setIsEditingInitialReport(false); window.scrollTo(0, 0); }}>Start Initial Report</button>
+              {!isObserverUser() ? (
+                <button className="mod-btn-primary im-btn-primary" style={{ padding: "10px 24px", fontSize: 14 }} onClick={() => { setInitialReportStarted(true); setIsEditingInitialReport(false); window.scrollTo(0, 0); }}>Start Initial Report</button>
+              ) : (
+                <div style={{ display: "inline-block", padding: "8px 16px", borderRadius: 8, background: "var(--bg-dark)", border: "1px solid var(--border-color)", fontSize: 13, fontWeight: 600, color: "var(--text-muted)" }}>
+                  Read-Only View — Initial Incident Report has not been submitted yet.
+                </div>
+              )}
             </div>
           ) : (
             <div className="mod-card">
@@ -6558,7 +6564,7 @@ export default function IMDetails() {
                     </div>
                   </div>
                 )}
-                <fieldset disabled={!isEditingInitialReport && initialReportSubmitted} style={{ border: "none", padding: 0, margin: 0, opacity: (!isEditingInitialReport && initialReportSubmitted) ? 0.95 : 1 }}>
+                <fieldset disabled={isObserverUser() || (!isEditingInitialReport && initialReportSubmitted)} style={{ border: "none", padding: 0, margin: 0, opacity: (!isEditingInitialReport && initialReportSubmitted) ? 0.95 : 1 }}>
                   {/* A. Heads-Up Summary & Incident Title */}
                   <div className="fsec" id="initial-report-incident-section"><div className="fsec-title">A. Incident Details & Heads-Up Summary</div>
                     <div className="mod-form-group" style={{ marginBottom: "14px" }}>
@@ -6683,7 +6689,7 @@ export default function IMDetails() {
                         onChange={(cat) => handleIrCategoryToggle(cat)}
                         placeholder="Select Incident Category..."
                         hasError={Boolean(irErrors.irCategories)}
-                        disabled={!isEditingInitialReport && initialReportSubmitted}
+                        disabled={isObserverUser() || (!isEditingInitialReport && initialReportSubmitted)}
                         id="ir-incident-category-dropdown"
                       />
                     </div>
@@ -6700,7 +6706,7 @@ export default function IMDetails() {
                       const irSevConfig = getCategorySeverityConfig(currentIrCat, irActualSeverity);
                       const effActual = irSevConfig.isActualFixed ? irSevConfig.actualValue : (irActualSeverity === "N/A" ? "" : irActualSeverity);
                       const effPotential = irSevConfig.isPotentialFixed ? "N/A" : (irPotentialSeverity === "N/A" ? "" : irPotentialSeverity);
-                      const isDisabled = !isEditingInitialReport && initialReportSubmitted;
+                      const isDisabled = isObserverUser() || (!isEditingInitialReport && initialReportSubmitted);
 
                       return (
                         <>
@@ -6937,7 +6943,7 @@ export default function IMDetails() {
 
                     <input type="file" accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileUpload} />
 
-                    {!isCameraActive && (!initialReportSubmitted || isEditingInitialReport) && (
+                    {!isObserverUser() && !isCameraActive && (!initialReportSubmitted || isEditingInitialReport) && (
                       <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
                         <button className="mod-btn-outline" onClick={startCamera} style={{ padding: "4px 12px", fontSize: "12px" }}>Take Photo</button>
                         <button className="mod-btn-outline" onClick={() => fileInputRef.current.click()} style={{ padding: "4px 12px", fontSize: "12px" }}>Upload Photo / Document</button>
@@ -7015,7 +7021,7 @@ export default function IMDetails() {
                                 style={{ width: "100%", height: "100%", objectFit: "cover" }}
                               />
                             )}
-                            {(!initialReportSubmitted || isEditingInitialReport) && (
+                            {!isObserverUser() && (!initialReportSubmitted || isEditingInitialReport) && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -7351,7 +7357,7 @@ export default function IMDetails() {
                   {/* K. Immediate Actions Taken */}
                   <div className="fsec"><div className="fsec-title" style={{ justifyContent: "space-between" }}>
                     <span>K. Immediate Actions Taken</span>
-                    {(!initialReportSubmitted || isEditingInitialReport) && (
+                    {!isObserverUser() && (!initialReportSubmitted || isEditingInitialReport) && (
                       <button className="mod-btn-outline" onClick={() => setImmActions([...immActions, { action: '', responsible: '', time: '' }])} style={{ padding: "4px 12px", fontSize: "12px" }}>+ Add Action</button>
                     )}
                   </div>
@@ -7381,7 +7387,7 @@ export default function IMDetails() {
                                 <label className="mod-form-label" style={{ textTransform: "uppercase", fontSize: 11, fontWeight: 700 }}>Time Implemented</label>
                                 <input type="text" readOnly className="mod-form-input" placeholder="Select time" value={act.time || ""} style={{ cursor: (!initialReportSubmitted || isEditingInitialReport) ? "pointer" : "default" }} onClick={() => { if (!initialReportSubmitted || isEditingInitialReport) { setTempActionTime(act.time || "12:00"); setShowActionTimePicker(idx); } }} />
                               </div>
-                              {(!initialReportSubmitted || isEditingInitialReport) && (
+                              {!isObserverUser() && (!initialReportSubmitted || isEditingInitialReport) && (
                                 <button style={{ padding: "6px 12px", border: "1px solid var(--color-risk-bg)", background: "var(--bg-card)", color: "var(--color-risk)", borderRadius: 6, fontSize: 12, cursor: "pointer", height: 36 }} onClick={() => setImmActions(immActions.filter((_, i) => i !== idx))}>Remove</button>
                               )}
                             </div>
@@ -7658,7 +7664,7 @@ export default function IMDetails() {
                       );
                     })()}
 
-                    {(!initialReportSubmitted || isEditingInitialReport) && !isClosed && (
+                    {!isObserverUser() && (!initialReportSubmitted || isEditingInitialReport) && !isClosed && (
                       <div style={{ display: "flex", gap: "12px", marginTop: "16px" }}>
                         <button className="mod-btn-primary im-btn-primary" disabled={!headsUpApproved} title={!headsUpApproved ? "Stage 1 Heads-Up Notification must be approved first" : ""} onClick={async () => {
                           try {
@@ -8150,7 +8156,13 @@ export default function IMDetails() {
             <div className="mod-card" style={{ padding: "80px 32px", textAlign: "center", borderTop: "4px solid var(--accent-primary)" }}>
               <div style={{ fontSize: 20, fontWeight: 700, color: "var(--text-main)", marginBottom: 12 }}>Incident Investigation Report (7 days)</div>
               <div style={{ color: "var(--text-muted)", marginBottom: 24, fontSize: 14 }}>The Initial Incident Report is complete. You can now begin the full investigation report.</div>
-              <button className="mod-btn-primary im-btn-primary" style={{ padding: "10px 24px", fontSize: 14 }} onClick={() => { setInvestigationStarted(true); setIsEditingInvestigation(false); window.scrollTo(0, 0); }}>Start Investigation Report</button>
+              {!isObserverUser() ? (
+                <button className="mod-btn-primary im-btn-primary" style={{ padding: "10px 24px", fontSize: 14 }} onClick={() => { setInvestigationStarted(true); setIsEditingInvestigation(false); window.scrollTo(0, 0); }}>Start Investigation Report</button>
+              ) : (
+                <div style={{ display: "inline-block", padding: "8px 16px", borderRadius: 8, background: "var(--bg-dark)", border: "1px solid var(--border-color)", fontSize: 13, fontWeight: 600, color: "var(--text-muted)" }}>
+                  Read-Only View — Investigation Report has not been submitted yet.
+                </div>
+              )}
             </div>
           ) : (
             <div className="mod-card">
@@ -8267,7 +8279,7 @@ export default function IMDetails() {
                     </div>
                   </div>
                 )}
-                <fieldset disabled={!isEditingInvestigation && investigationSubmitted} style={{ border: "none", padding: 0, margin: 0, opacity: (!isEditingInvestigation && investigationSubmitted) ? 0.95 : 1 }}>
+                <fieldset disabled={isObserverUser() || (!isEditingInvestigation && investigationSubmitted)} style={{ border: "none", padding: 0, margin: 0, opacity: (!isEditingInvestigation && investigationSubmitted) ? 0.95 : 1 }}>
 
                   {/* Incident Details & Title */}
                   <div className="fsec" id="investigation-incident-section">
@@ -8291,7 +8303,7 @@ export default function IMDetails() {
                   {/* 1. Investigation Team */}
                   <div className="fsec" id="investigation-team-section"><div className="fsec-title" style={{ justifyContent: "space-between", display: "flex" }}>
                     <span>1. Investigation Team <span style={{ color: "#DC2626", marginLeft: 4 }}>*</span></span>
-                    {(!investigationSubmitted || isEditingInvestigation) && (
+                    {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                       <button className="mod-btn-outline" style={{ padding: "4px 12px", fontSize: "12px" }} onClick={() => { addInvTeamMember(); if (invErrors.invTeam) setInvErrors(prev => ({ ...prev, invTeam: null })); }}>+ Add Member</button>
                     )}
                   </div>
@@ -8300,7 +8312,7 @@ export default function IMDetails() {
                       <div key={i} className="subcard" style={{ border: (invErrors[`inv_team_${i}_name`] || invErrors[`inv_team_${i}_role`] || invErrors[`inv_team_${i}_company`]) ? "1px solid #DC2626" : "1px solid var(--border-color)", padding: 16, borderRadius: 8, marginBottom: 12 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, alignItems: "center" }}>
                           <span style={{ fontWeight: 700, fontSize: 13 }}>Member {i + 1}</span>
-                          {(!investigationSubmitted || isEditingInvestigation) && (
+                          {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                             <div style={{ display: "flex", gap: "6px" }}>
                               <button
                                 type="button"
@@ -8396,7 +8408,7 @@ export default function IMDetails() {
                   {/* 3. Witness Statements */}
                   <div className="fsec"><div className="fsec-title" style={{ justifyContent: "space-between", display: "flex" }}>
                     <span>3. Witness Statements</span>
-                    {(!investigationSubmitted || isEditingInvestigation) && (
+                    {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                       <button className="mod-btn-outline" style={{ padding: "4px 12px", fontSize: "12px" }} onClick={addInvWitness}>+ Add Witness</button>
                     )}
                   </div>
@@ -8405,7 +8417,7 @@ export default function IMDetails() {
                       <div key={i} className="subcard" style={{ border: "1px solid var(--border-color)", padding: 16, borderRadius: 8, marginBottom: 12 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, alignItems: "center" }}>
                           <span style={{ fontWeight: 700, fontSize: 13 }}>Witness {i + 1}</span>
-                          {(!investigationSubmitted || isEditingInvestigation) && (
+                          {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                             <div style={{ display: "flex", gap: "6px" }}>
                               <button
                                 type="button"
@@ -8586,7 +8598,7 @@ export default function IMDetails() {
                         <div key={cat.key} style={{ borderTop: `4px solid ${cat.color}`, background: "var(--bg-card, #fff)", border: "1px solid var(--border-color)", borderTopColor: cat.color, padding: 16, borderRadius: 8, overflow: "hidden", boxShadow: "var(--shadow-sm, 0 2px 4px rgba(0,0,0,0.02))" }}>
                           <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-main)", marginBottom: 2 }}>{cat.label}</div>
                           <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 12 }}>{cat.hint}</div>
-                          {(!investigationSubmitted || isEditingInvestigation) && (
+                          {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                             <div style={{ display: "flex", gap: 8, marginBottom: 16, alignItems: "stretch" }}>
                               <input
                                 placeholder="Add cause..."
@@ -8657,7 +8669,7 @@ export default function IMDetails() {
                                       </div>
                                     )}
                                   </div>
-                                  {(!investigationSubmitted || isEditingInvestigation) && (
+                                  {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                                     <button style={{ background: "var(--color-gray-bg, #f1f5f9)", border: "none", color: "var(--text-muted, #64748b)", cursor: "pointer", width: 24, height: 24, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 }} onClick={() => removeFishboneCause(cat.key, i)}>×</button>
                                   )}
                                 </div>
@@ -8671,7 +8683,7 @@ export default function IMDetails() {
                                         key={s}
                                         type="button"
                                         title={`${s} - ${sc.label}`}
-                                        disabled={investigationSubmitted && !isEditingInvestigation}
+                                        disabled={isObserverUser() || (investigationSubmitted && !isEditingInvestigation)}
                                         style={{
                                           width: 28,
                                           height: 28,
@@ -8680,7 +8692,7 @@ export default function IMDetails() {
                                           background: isSelected ? sc.bg : "#ffffff",
                                           color: isSelected ? sc.color : (sc.color === '#FFFFFF' ? sc.border : '#1e293b'),
                                           borderRadius: 6,
-                                          cursor: (investigationSubmitted && !isEditingInvestigation) ? "default" : "pointer",
+                                          cursor: (isObserverUser() || (investigationSubmitted && !isEditingInvestigation)) ? "default" : "pointer",
                                           fontSize: 12,
                                           fontWeight: isSelected ? 800 : 600,
                                           boxShadow: isSelected ? "0 1px 3px rgba(0,0,0,0.25)" : "none",
@@ -8912,7 +8924,7 @@ export default function IMDetails() {
                   {/* 8. Root Causes */}
                   <div className="fsec"><div className="fsec-title" style={{ justifyContent: "space-between", display: "flex" }}>
                     <span>8. Identified Root Causes <span style={{ color: "#DC2626" }}>*</span></span>
-                    {(!investigationSubmitted || isEditingInvestigation) && (
+                    {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                       <button className="mod-btn-outline" style={{ padding: "4px 12px", fontSize: "12px" }} onClick={() => { addInvRootCause(); if (invErrors.invRootCauses) setInvErrors({ ...invErrors, invRootCauses: null }); }}>+ Add Root Cause</button>
                     )}
                   </div>
@@ -8933,7 +8945,7 @@ export default function IMDetails() {
                             }
                           }}
                         />
-                        {(!investigationSubmitted || isEditingInvestigation) && (
+                        {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                           <div style={{ display: "flex", gap: "6px" }}>
                             <button
                               type="button"
@@ -8962,7 +8974,7 @@ export default function IMDetails() {
                   {/* 9. Contributing Factors */}
                   <div className="fsec"><div className="fsec-title" style={{ justifyContent: "space-between", display: "flex" }}>
                     <span>9. Contributing Factors</span>
-                    {(!investigationSubmitted || isEditingInvestigation) && (
+                    {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                       <button className="mod-btn-outline" style={{ padding: "4px 12px", fontSize: "12px" }} onClick={addInvFactor}>+ Add Factor</button>
                     )}
                   </div>
@@ -8983,7 +8995,7 @@ export default function IMDetails() {
                             }
                           }}
                         />
-                        {(!investigationSubmitted || isEditingInvestigation) && (
+                        {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                           <div style={{ display: "flex", gap: "6px" }}>
                             <button
                               type="button"
@@ -9187,7 +9199,7 @@ export default function IMDetails() {
                               <button
                                 key={s.level}
                                 type="button"
-                                disabled={investigationSubmitted && !isEditingInvestigation}
+                                disabled={isObserverUser() || (investigationSubmitted && !isEditingInvestigation)}
                                 title={`${s.level} - ${s.label} (${s.riskLabel})`}
                                 style={{
                                   flex: 1,
@@ -9197,7 +9209,7 @@ export default function IMDetails() {
                                   border: isSelected ? "3px solid #0f172a" : `1px solid ${s.border}`,
                                   borderRadius: 8,
                                   opacity: isSelected ? 1 : (invPreSev ? 0.45 : 0.85),
-                                  cursor: (investigationSubmitted && !isEditingInvestigation) ? "default" : "pointer",
+                                  cursor: (isObserverUser() || (investigationSubmitted && !isEditingInvestigation)) ? "default" : "pointer",
                                   boxShadow: isSelected ? "0 0 0 2px rgba(15, 23, 42, 0.4), 0 2px 4px rgba(0,0,0,0.15)" : "none",
                                   transition: "all 0.15s ease",
                                   transform: isSelected ? "scale(1.02)" : "scale(1)"
@@ -9220,7 +9232,7 @@ export default function IMDetails() {
                               <button
                                 key={s.level}
                                 type="button"
-                                disabled={investigationSubmitted && !isEditingInvestigation}
+                                disabled={isObserverUser() || (investigationSubmitted && !isEditingInvestigation)}
                                 title={`${s.level} - ${s.label} (${s.riskLabel})`}
                                 style={{
                                   flex: 1,
@@ -9230,7 +9242,7 @@ export default function IMDetails() {
                                   border: isSelected ? "3px solid #0f172a" : `1px solid ${s.border}`,
                                   borderRadius: 8,
                                   opacity: isSelected ? 1 : (invPostSev ? 0.45 : 0.85),
-                                  cursor: (investigationSubmitted && !isEditingInvestigation) ? "default" : "pointer",
+                                  cursor: (isObserverUser() || (investigationSubmitted && !isEditingInvestigation)) ? "default" : "pointer",
                                   boxShadow: isSelected ? "0 0 0 2px rgba(15, 23, 42, 0.4), 0 2px 4px rgba(0,0,0,0.15)" : "none",
                                   transition: "all 0.15s ease",
                                   transform: isSelected ? "scale(1.02)" : "scale(1)"
@@ -9338,7 +9350,7 @@ export default function IMDetails() {
                   {/* 13. Photos */}
                   <div className="fsec"><div className="fsec-title">13. Photos from the incident location</div>
                     <div className="fsec-note">Photos from initial incident report are automatically included. You may add additional photos if available (optional, up to 20 files total, max 20 MB per file). For environmental incidents, include one photo before the spill is contained/treated and one after.</div>
-                    {(!investigationSubmitted || isEditingInvestigation) && (
+                    {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                       <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                         <button type="button" className="mod-btn-outline" style={{ fontSize: 13 }} onClick={startInvCamera}>Take Photo</button>
                         <button type="button" className="mod-btn-outline" style={{ fontSize: 13 }} onClick={() => invFileInputRef.current?.click()}>Upload Photo / Document</button>
@@ -9455,7 +9467,7 @@ export default function IMDetails() {
                                   style={{ width: "100%", height: "100%", objectFit: "cover" }}
                                 />
                               )}
-                              {(!investigationSubmitted || isEditingInvestigation) && (
+                              {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -9473,7 +9485,7 @@ export default function IMDetails() {
                         })}
                       </div>
                     ) : (
-                      investigationSubmitted && !isEditingInvestigation && (
+                      (isObserverUser() || (investigationSubmitted && !isEditingInvestigation)) && (
                         <div style={{ fontSize: 13, color: "var(--text-muted)", fontStyle: "italic", marginTop: 8 }}>No photos attached for this investigation.</div>
                       )
                     )}
@@ -9486,7 +9498,7 @@ export default function IMDetails() {
 
                     <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 }}>
                       {invAttachments.map((item, i) => {
-                        const isEditable = !investigationSubmitted || isEditingInvestigation;
+                        const isEditable = !isObserverUser() && (!investigationSubmitted || isEditingInvestigation);
                         const fileExt = item.fileName ? item.fileName.split('.').pop()?.toUpperCase() : '';
 
                         return (
@@ -9896,7 +9908,7 @@ export default function IMDetails() {
                       );
                     })()}
 
-                    {(!investigationSubmitted || isEditingInvestigation) && !isClosed && (
+                    {!isObserverUser() && (!investigationSubmitted || isEditingInvestigation) && !isClosed && (
                       <div style={{ display: "flex", gap: "12px", marginTop: "16px" }}>
                         <button className="mod-btn-primary im-btn-primary" onClick={async () => {
                           let hasError = false;
@@ -11407,7 +11419,7 @@ export default function IMDetails() {
       )}
 
       {/* Reopen Incident Modal */}
-      {showReopenModal && (
+      {!isObserverUser() && showReopenModal && (
         <div
           style={{
             position: "fixed",
@@ -11837,7 +11849,7 @@ export default function IMDetails() {
       )}
 
       {/* Delete Confirmation Modal */}
-      {showDeleteModal && (
+      {!isObserverUser() && showDeleteModal && (
         <div
           style={{
             position: "fixed",

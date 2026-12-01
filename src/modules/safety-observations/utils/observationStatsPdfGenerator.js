@@ -153,10 +153,10 @@ export async function generateObservationStatsPdf({ agg, filters, contractorStat
   const kpiGap = 4;
   const kpiBoxH = 19;
   const kpis = [
+    { label: 'Total Obs', value: agg?.total || 0, color: ACCENT_PURPLE },
     { label: 'This Week', value: agg?.thisWeek || 0, color: BRAND_COLOR },
     { label: 'This Month', value: agg?.thisMonth || 0, color: BRAND_COLOR },
     { label: 'Weekly Avg', value: Number(agg?.weeklyAvg || 0).toFixed(1), color: ACCENT_GREEN },
-    { label: 'Total Obs', value: agg?.total || 0, color: ACCENT_PURPLE },
     { label: 'Last Week', value: agg?.lastWeek || 0, color: '#8A8F9F' },
   ];
   kpis.forEach((k, i) => drawKpiBox(doc, margin + i * (kpiBoxW + kpiGap), y, kpiBoxW, kpiBoxH, k.label, k.value, k.color));

@@ -15,6 +15,7 @@ import IncidentCategoryReferenceTable from "../components/IncidentCategoryRefere
 import SeverityDropdown, { getCategorySeverityConfig } from "../components/SeverityDropdown";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { parseCopenhagenDateTime } from "../../../utils/dateUtils";
+import IncidentPhotoUploader from "../components/IncidentPhotoUploader";
 
 export const AnalogTimePicker = ({ initialTime, onSave, onCancel }) => {
   const [hour, setHour] = useState(12);
@@ -344,6 +345,7 @@ function IMCreate() {
   const [isLoadingSelectors, setIsLoadingSelectors] = useState(true);
   const [roomStatusMap, setRoomStatusMap] = useState({});
   const [locationMapImage, setLocationMapImage] = useState(null);
+  const [huPhotos, setHuPhotos] = useState([]);
 
   const currentUser = React.useMemo(() => {
     try {
@@ -668,7 +670,8 @@ function IMCreate() {
         submittedByEmail: loggedUser?.email || undefined,
         lateSubmissionReason: sla.isLate ? form.lateSubmissionReason?.trim() : undefined,
         signature: null,
-        locationMapImage: locationMapImage || undefined
+        locationMapImage: locationMapImage || undefined,
+        photos: huPhotos.length > 0 ? huPhotos.map(p => (typeof p === "object" && p?.data ? p.data : p)) : undefined
       };
 
       await createHeadsUp(payload);
@@ -1309,10 +1312,19 @@ function IMCreate() {
                 )}
               </div>
 
+              {/* Optional Incident Photos & Attachments */}
+              <div>
+                <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-main)", borderBottom: "1px solid var(--border-color)", paddingBottom: "8px", marginBottom: "12px" }}>
+                  {isEnv ? "6" : "5"}. Photos &amp; Attachments from Incident Location{" "}
+                  <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-muted)" }}>(Optional)</span>
+                </div>
+                <IncidentPhotoUploader photos={huPhotos} onChange={setHuPhotos} />
+              </div>
+
               {/* Submitter & Contact Details */}
               <div>
                 <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-main)", borderBottom: "1px solid var(--border-color)", paddingBottom: "8px", marginBottom: "16px" }}>
-                  {isEnv ? "6" : "5"}. Submitter & Contact Details
+                  {isEnv ? "7" : "6"}. Submitter & Contact Details
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "16px" }}>
                   <div className="mod-form-group" style={{ marginBottom: 0 }}>

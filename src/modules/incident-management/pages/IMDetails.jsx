@@ -27,6 +27,7 @@ import "./IMDetails.css";
 import { AnalogTimePicker } from "./IMCreate";
 import { openLocationMapInNewTab } from "../../../utils/locationMapUrl";
 import { useViewLocationMap } from "../../../utils/locationMapFallback";
+import IncidentPhotoUploader from "../components/IncidentPhotoUploader";
 
 const getAttachmentUrl = (url) => {
   if (!url) return "#";
@@ -937,6 +938,7 @@ export default function IMDetails() {
   const [huEditReason, setHuEditReason] = useState("");
   const [huEditorSignature, setHuEditorSignature] = useState(false);
   const [huLocationMapImage, setHuLocationMapImage] = useState(null);
+  const [huPhotos, setHuPhotos] = useState([]);
   const imMapRecord = React.useMemo(() => {
     const inc = rawIncident?.incident || rawIncident;
     if (!inc) return null;
@@ -1582,7 +1584,8 @@ export default function IMDetails() {
         editReason: huEditReason || "Updated Heads-Up Notification",
         editorSignature: huEditorSignature,
         noFurtherInvestigation: huNoFurtherInvestigation,
-        locationMapImage: huLocationMapImage || undefined
+        locationMapImage: huLocationMapImage || undefined,
+        photos: huPhotos.map(p => (typeof p === "object" && p?.data ? p.data : p))
       };
 
       await updateHeadsUp(id, payload);
@@ -1798,6 +1801,22 @@ export default function IMDetails() {
       setHuContractor(inc.contractorsInvolved || hu.contractorsInvolved || "");
       setHuSubContractor(inc.subContractor || hu.subContractor || "");
       setHuLocationMapImage(inc.locationMapImage || hu.locationMapImage || null);
+      let huPhotoList = [];
+      if (Array.isArray(hu.photos)) {
+        huPhotoList = hu.photos.filter(Boolean);
+      } else if (typeof hu.photos === "string" && hu.photos.trim()) {
+        try {
+          const parsed = JSON.parse(hu.photos);
+          huPhotoList = (Array.isArray(parsed) ? parsed : [parsed]).filter(Boolean);
+        } catch {
+          huPhotoList = [hu.photos];
+        }
+      }
+      const cleanHuPhotos = deduplicatePhotoList(huPhotoList);
+      setHuPhotos(cleanHuPhotos);
+      if (cleanHuPhotos.length > 0 && !(Array.isArray(ir?.photos) && ir.photos.length > 0) && !rawIncident?.photos) {
+        setPhotos(cleanHuPhotos);
+      }
       let huCatList = [];
       if (Array.isArray(hu.categories) && hu.categories.length > 0) {
         huCatList = hu.categories;
@@ -5794,10 +5813,21 @@ export default function IMDetails() {
 
                 <hr style={{ margin: "24px 0", borderColor: "var(--border-color)", borderStyle: "dashed" }} />
 
+                {/* Optional Incident Photos & Attachments */}
+                <div className="form-section-title" style={{ fontWeight: 700, fontSize: "15px", marginBottom: "14px", color: "var(--text-main)", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, borderRadius: "50%", background: "rgba(59, 130, 246, 0.1)", color: "#3b82f6", fontSize: "12px", fontWeight: 700 }}>
+                    {(huCategories.some(c => c && c.toLowerCase().includes("environment")) || headsUpData?.isEnvironmental) ? "6" : "5"}
+                  </span>
+                  Photos &amp; Attachments from Incident Location <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-muted)" }}>(Optional)</span>
+                </div>
+                <IncidentPhotoUploader photos={huPhotos} onChange={setHuPhotos} onError={showError} />
+
+                <hr style={{ margin: "24px 0", borderColor: "var(--border-color)", borderStyle: "dashed" }} />
+
                 {/* Submitter & Revision Signatures */}
                 <div className="form-section-title" style={{ fontWeight: 700, fontSize: "15px", marginBottom: "16px", color: "var(--text-main)", display: "flex", alignItems: "center", gap: "8px" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, borderRadius: "50%", background: "rgba(59, 130, 246, 0.1)", color: "#3b82f6", fontSize: "12px", fontWeight: 700 }}>
-                    {(huCategories.some(c => c && c.toLowerCase().includes("environment")) || headsUpData?.isEnvironmental) ? "6" : "5"}
+                    {(huCategories.some(c => c && c.toLowerCase().includes("environment")) || headsUpData?.isEnvironmental) ? "7" : "6"}
                   </span>
                   Editor Details & Revision Sign-Off
                 </div>
@@ -6121,10 +6151,21 @@ export default function IMDetails() {
 
                 <hr style={{ margin: "20px 0", borderColor: "var(--border-color)", borderStyle: "dashed" }} />
 
-                {/* Submitter Details */}
+                {/* Optional Incident Photos & Attachments */}
                 <div className="form-section-title" style={{ fontWeight: 700, fontSize: "14px", marginBottom: "14px", color: "var(--text-main)", display: "flex", alignItems: "center", gap: "8px" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: "50%", background: "rgba(59, 130, 246, 0.1)", color: "#3b82f6", fontSize: "11px", fontWeight: 700 }}>
                     {(huCategories.some(c => c && c.toLowerCase().includes("environment")) || headsUpData?.isEnvironmental) ? "6" : "5"}
+                  </span>
+                  Photos &amp; Attachments from Incident Location <span style={{ fontSize: "11.5px", fontWeight: 500, color: "var(--text-muted)" }}>(Optional)</span>
+                </div>
+                <IncidentPhotoUploader photos={huPhotos} readOnly={true} emptyText="No photos or attachments added." />
+
+                <hr style={{ margin: "20px 0", borderColor: "var(--border-color)", borderStyle: "dashed" }} />
+
+                {/* Submitter Details */}
+                <div className="form-section-title" style={{ fontWeight: 700, fontSize: "14px", marginBottom: "14px", color: "var(--text-main)", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: "50%", background: "rgba(59, 130, 246, 0.1)", color: "#3b82f6", fontSize: "11px", fontWeight: 700 }}>
+                    {(huCategories.some(c => c && c.toLowerCase().includes("environment")) || headsUpData?.isEnvironmental) ? "7" : "6"}
                   </span>
                   Submitter Contact Details
                 </div>
@@ -11140,6 +11181,7 @@ export default function IMDetails() {
               ),
               categories: (huCategories && huCategories.length > 0) ? huCategories : (rawIncident?.headsUp?.categories || (rawIncident?.headsUp?.category ? [rawIncident.headsUp.category] : [])),
               category: huCategories?.[0] || rawIncident?.headsUp?.category || rawIncident?.headsUp?.categories?.[0] || "",
+              photos: (huPhotos && huPhotos.length > 0) ? huPhotos : (rawIncident?.headsUp?.photos || []),
               submittedBy: rawIncident?.headsUp?.submittedBy || rawIncident?.incident?.reportedBy || "HSE Lead",
               immediateActions: (huImmActions && huImmActions.length > 0) ? huImmActions : (rawIncident?.headsUp?.immediateActions || rawIncident?.incident?.immediateActions || [])
             },

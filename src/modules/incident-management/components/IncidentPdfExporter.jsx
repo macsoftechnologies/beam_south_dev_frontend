@@ -3,6 +3,7 @@ import html2pdf from "html2pdf.js";
 import { exportIncidentPdf } from "../../../services/incidentService";
 import nneLogoImg from "../../../assets/images/nne_logo.png";
 import projectLogoImg from "../../../assets/images/Logo.jpeg";
+import { resolveIncidentAttachmentUrl } from "../utils/incidentAttachmentUtils";
 
 /**
  * IncidentPdfExporter Component
@@ -950,6 +951,22 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                       )}
                     </tbody>
                   </table>
+
+                  {(() => {
+                    const rawHuPhotos = Array.isArray(hu.photos) ? hu.photos : (typeof hu.photos === "string" ? (() => { try { return JSON.parse(hu.photos); } catch { return [hu.photos]; } })() : []);
+                    const validHuPhotos = (Array.isArray(rawHuPhotos) ? rawHuPhotos : []).filter(Boolean);
+                    if (validHuPhotos.length === 0) return null;
+                    return (
+                      <div style={{ marginBottom: 14 }}>
+                        <div style={{ fontSize: 10, fontWeight: 700, background: "#0f172a", color: "#fff", padding: 6 }}>Photos from Incident Location</div>
+                        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: 8, border: "1px solid #cbd5e1", borderTop: "none" }}>
+                          {validHuPhotos.map((p, idx) => (
+                            <img key={idx} src={resolveIncidentAttachmentUrl(p)} alt={`Heads-Up Photo ${idx + 1}`} style={{ width: "48%", height: 180, objectFit: "cover", borderRadius: 4, border: "1px solid #cbd5e1" }} />
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.5, marginBottom: 14 }}>
                     <tbody>

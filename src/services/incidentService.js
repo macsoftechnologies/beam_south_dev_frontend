@@ -199,6 +199,7 @@ export const getIncidentNotificationGroup = async (group = "GROUP_1") => {
   const data = response.data;
   if (Array.isArray(data)) {
     return data.filter((m) => {
+      if (m?.isManualContact || m?.userId === null || m?.userId === undefined) return true;
       const userType = String(m.userType || m.role || "").toLowerCase().trim();
       if (userType === "admin" || userType.includes("admin")) return false;
       const username = String(m.username || "").toLowerCase().trim();

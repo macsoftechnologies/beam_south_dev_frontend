@@ -58,9 +58,22 @@ const PhoneIcon = () => (
   </svg>
 );
 
+const UserPlusIcon = () => (
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="8.5" cy="7" r="4" />
+    <line x1="20" y1="8" x2="20" y2="14" />
+    <line x1="23" y1="11" x2="17" y2="11" />
+  </svg>
+);
+
+// Helper to identify manual (non-employee/external) contacts
+const isManualMember = (m) =>
+  Boolean(m && (m.isManualContact || m.userId === null || m.userId === undefined));
+
 // Helper to identify admin/superadmin accounts that shouldn't be added to notification groups
 const isAdminUser = (u) => {
-  if (!u) return false;
+  if (!u || isManualMember(u)) return false;
   const userType = String(u.userType || u.role || "").toLowerCase().trim();
   if (userType === "admin" || userType.includes("admin")) {
     return true;
@@ -106,6 +119,27 @@ export default function IMNotificationGroups() {
 
   // Edit Member Modal State
   const [editingMember, setEditingMember] = useState(null);
+
+  // Add Manual Contact Modal State
+  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [manualContactForm, setManualContactForm] = useState({
+    name: "",
+    email: "",
+    phoneNumber: "",
+    isEmailEnabled: true,
+    isSmsEnabled: true,
+  });
+
+  const openManualContactModal = () => {
+    setManualContactForm({
+      name: "",
+      email: "",
+      phoneNumber: "",
+      isEmailEnabled: true,
+      isSmsEnabled: true,
+    });
+    setIsManualModalOpen(true);
+  };
 
   // Load Group Members & Available Users
   const loadData = async (targetGroup = activeGroup) => {
@@ -157,17 +191,17 @@ export default function IMNotificationGroups() {
         channelFilter === "ALL" ||
         (channelFilter === "EMAIL" && m.isEmailEnabled) ||
         (channelFilter === "SMS" && m.isSmsEnabled) ||
-        (channelFilter === "INAPP" && m.isInAppEnabled);
+        (channelFilter === "INAPP" && !isManualMember(m) && m.isInAppEnabled);
 
       return matchQuery && matchRole && matchChannel;
     });
   }, [members, searchQuery, roleFilter, channelFilter]);
 
-  // Unique roles for filter dropdown (excluding Admin)
+  // Unique roles for filter dropdown (excluding Admin and Manual Contacts)
   const availableRoles = useMemo(() => {
     const set = new Set();
     members.forEach((m) => {
-      if (m.userType && !isAdminUser(m) && !/admin/i.test(m.userType)) {
+      if (!isManualMember(m) && m.userType && !isAdminUser(m) && !/admin/i.test(m.userType)) {
         set.add(m.userType);
       }
     });
@@ -180,12 +214,16 @@ export default function IMNotificationGroups() {
     const total = nonAdmin.length;
     const emailCount = nonAdmin.filter((m) => m.isEmailEnabled && m.email).length;
     const smsCount = nonAdmin.filter((m) => m.isSmsEnabled && m.phoneNumber).length;
-    const inAppCount = nonAdmin.filter((m) => m.isInAppEnabled).length;
+    const inAppCount = nonAdmin.filter((m) => !isManualMember(m) && m.isInAppEnabled).length;
     return { total, emailCount, smsCount, inAppCount };
   }, [members]);
 
   // Toggle single channel for a member
   const handleToggleChannel = async (memberId, channelKey, currentValue) => {
+    const targetMember = members.find((m) => m.id === memberId);
+    if (isManualMember(targetMember) && channelKey === "isInAppEnabled") {
+      return;
+    }
     try {
       const updatedValue = !currentValue;
       setMembers((prev) =>
@@ -351,20 +389,96 @@ export default function IMNotificationGroups() {
     }
   };
 
+  // Submit Add Manual Contact Modal
+  const handleAddManualContact = async (e) => {
+    e.preventDefault();
+    const trimmedName = (manualContactForm.name || "").trim();
+    const trimmedEmail = (manualContactForm.email || "").trim();
+    const trimmedPhone = (manualContactForm.phoneNumber || "").trim();
+
+    if (!trimmedName) {
+      Swal.fire({
+        icon: "warning",
+        title: "Name Required",
+        text: "Please enter the contact's full name.",
+      });
+      return;
+    }
+
+    if (!trimmedEmail && !trimmedPhone) {
+      Swal.fire({
+        icon: "warning",
+        title: "Contact Details Required",
+        text: "Please enter at least an email address or a mobile phone number.",
+      });
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await addIncidentNotificationGroupMembers(
+        [
+          {
+            isManualContact: true,
+            name: trimmedName,
+            email: trimmedEmail,
+            phoneNumber: trimmedPhone,
+            isEmailEnabled: Boolean(manualContactForm.isEmailEnabled),
+            isSmsEnabled: Boolean(manualContactForm.isSmsEnabled),
+            isInAppEnabled: false,
+          },
+        ],
+        activeGroup
+      );
+      setIsManualModalOpen(false);
+      const groupLabel = activeGroup === "GROUP_1" ? "Notification Group 1" : "Notification Group 2";
+      Swal.fire({
+        icon: "success",
+        title: "Manual Contact Added",
+        text: `Successfully added ${trimmedName} to ${groupLabel}.`,
+        timer: 1500,
+        showConfirmButton: false,
+      });
+      loadData(activeGroup);
+    } catch (err) {
+      console.error("Failed to add manual contact:", err);
+      Swal.fire({
+        icon: "error",
+        title: "Error",
+        text: err?.response?.data?.message || "Failed to add manual contact.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Save Edit Member Modal
   const handleSaveEditMember = async (e) => {
     e.preventDefault();
     if (!editingMember) return;
+    const isManual = isManualMember(editingMember);
+    const trimmedName = (editingMember.name || "").trim();
+    const trimmedEmail = (editingMember.email || "").trim();
+    const trimmedPhone = (editingMember.phoneNumber || "").trim();
+
+    if (isManual && !trimmedEmail && !trimmedPhone) {
+      Swal.fire({
+        icon: "warning",
+        title: "Contact Details Required",
+        text: "Manual contacts must keep at least an email address or mobile phone number.",
+      });
+      return;
+    }
 
     try {
       setSaving(true);
       await updateIncidentNotificationGroupMember(editingMember.id, {
-        name: editingMember.name,
-        email: editingMember.email,
-        phoneNumber: editingMember.phoneNumber,
+        name: trimmedName || editingMember.name,
+        email: trimmedEmail,
+        phoneNumber: trimmedPhone,
         isEmailEnabled: editingMember.isEmailEnabled,
         isSmsEnabled: editingMember.isSmsEnabled,
-        isInAppEnabled: editingMember.isInAppEnabled,
+        isInAppEnabled: isManual ? false : editingMember.isInAppEnabled,
       });
       setEditingMember(null);
       Swal.fire({
@@ -601,6 +715,13 @@ export default function IMNotificationGroups() {
             <div className="im-notif-action-btns">
               <button
                 type="button"
+                className="mod-btn-outline im-notif-btn-add"
+                onClick={openManualContactModal}
+              >
+                + Add Manual Contact
+              </button>
+              <button
+                type="button"
                 className="mod-btn-primary im-btn-primary im-notif-btn-add"
                 onClick={() => {
                   setSelectedUserIds([]);
@@ -646,35 +767,50 @@ export default function IMNotificationGroups() {
                           ? "Add users to receive instant notifications when reports are submitted, returned for revision, or when an incident is reopened."
                           : "Add users to receive notifications when Step 1 (Heads-Up) is reviewed & approved and proceeds to investigation."}
                       </div>
-                      <button
-                        type="button"
-                        className="mod-btn-primary im-btn-primary"
-                        onClick={() => {
-                          setSelectedUserIds([]);
-                          setModalSearch("");
-                          setModalRoleFilter("ALL");
-                          setIsAddModalOpen(true);
-                        }}
-                      >
-                        + Add Members
-                      </button>
+                      <div style={{ display: "flex", justifyContent: "center", gap: "10px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="mod-btn-outline"
+                          onClick={openManualContactModal}
+                        >
+                          + Add Manual Contact
+                        </button>
+                        <button
+                          type="button"
+                          className="mod-btn-primary im-btn-primary"
+                          onClick={() => {
+                            setSelectedUserIds([]);
+                            setModalSearch("");
+                            setModalRoleFilter("ALL");
+                            setIsAddModalOpen(true);
+                          }}
+                        >
+                          + Add Members
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ) : (
-                  filteredMembers.map((member) => (
+                  filteredMembers.map((member) => {
+                    const isManual = isManualMember(member);
+                    return (
                     <tr key={member.id}>
                       {/* User Name & Avatar */}
                       <td>
                         <div className="im-notif-user-row">
                           <div className="im-notif-avatar">
-                            {(member.name || member.email || "U").charAt(0).toUpperCase()}
+                            {(member.name || member.email || member.phoneNumber || "U").charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <div className="im-notif-user-name">
                               {member.name || "—"}
                             </div>
                             <div className="im-notif-user-id">
-                              ID: #{member.userId || member.id}
+                              {isManual ? (
+                                <span className="im-notif-manual-tag">Manual Contact</span>
+                              ) : (
+                                <>ID: #{member.userId || member.id}</>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -682,23 +818,29 @@ export default function IMNotificationGroups() {
 
                       {/* Role & Department */}
                       <td>
-                        <span
-                          className="badge im-notif-role-badge"
-                          style={{
-                            background: member.userType?.toLowerCase().includes("dept")
-                              ? "rgba(59, 130, 246, 0.12)"
-                              : "rgba(100, 116, 139, 0.12)",
-                            color: member.userType?.toLowerCase().includes("dept")
-                              ? "#2563EB"
-                              : "var(--text-main)",
-                          }}
-                        >
-                          {member.userType || "Department"}
-                        </span>
-                        {member.departmentName && (
-                          <div className="im-notif-dept-name">
-                            {member.departmentName}
-                          </div>
+                        {isManual ? (
+                          <span style={{ color: "var(--text-muted)", fontSize: "13px" }}>—</span>
+                        ) : (
+                          <>
+                            <span
+                              className="badge im-notif-role-badge"
+                              style={{
+                                background: member.userType?.toLowerCase().includes("dept")
+                                  ? "rgba(59, 130, 246, 0.12)"
+                                  : "rgba(100, 116, 139, 0.12)",
+                                color: member.userType?.toLowerCase().includes("dept")
+                                  ? "#2563EB"
+                                  : "var(--text-main)",
+                              }}
+                            >
+                              {member.userType || "Department"}
+                            </span>
+                            {member.departmentName && (
+                              <div className="im-notif-dept-name">
+                                {member.departmentName}
+                              </div>
+                            )}
+                          </>
                         )}
                       </td>
 
@@ -715,21 +857,23 @@ export default function IMNotificationGroups() {
                       {/* Notification Channel Toggles */}
                       <td>
                         <div className="im-notif-channels-wrapper">
-                          {/* In-App Toggle */}
-                          <label
-                            className={`im-notif-channel-toggle inapp ${member.isInAppEnabled ? "active" : ""}`}
-                            title="Toggle In-App bell notification"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={Boolean(member.isInAppEnabled)}
-                              onChange={() =>
-                                handleToggleChannel(member.id, "isInAppEnabled", member.isInAppEnabled)
-                              }
-                            />
-                            <InAppBellIcon />
-                            <span>In-App</span>
-                          </label>
+                          {/* In-App Toggle (system users only — hidden for manual contacts) */}
+                          {!isManual && (
+                            <label
+                              className={`im-notif-channel-toggle inapp ${member.isInAppEnabled ? "active" : ""}`}
+                              title="Toggle In-App bell notification"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(member.isInAppEnabled)}
+                                onChange={() =>
+                                  handleToggleChannel(member.id, "isInAppEnabled", member.isInAppEnabled)
+                                }
+                              />
+                              <InAppBellIcon />
+                              <span>In-App</span>
+                            </label>
+                          )}
 
                           {/* Email Toggle */}
                           <label
@@ -795,7 +939,8 @@ export default function IMNotificationGroups() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1047,7 +1192,7 @@ export default function IMNotificationGroups() {
 
             <form onSubmit={handleSaveEditMember} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
               <div className="im-notif-modal-body">
-                <div style={{ marginBottom: "12px" }}>
+                <div className="im-notif-field">
                   <label className="mod-form-label">Full Name</label>
                   <input
                     type="text"
@@ -1058,7 +1203,7 @@ export default function IMNotificationGroups() {
                   />
                 </div>
 
-                <div style={{ marginBottom: "12px" }}>
+                <div className="im-notif-field">
                   <label className="mod-form-label">Email Address (for Email alerts)</label>
                   <input
                     type="email"
@@ -1068,7 +1213,7 @@ export default function IMNotificationGroups() {
                   />
                 </div>
 
-                <div style={{ marginBottom: "14px" }}>
+                <div className="im-notif-field">
                   <label className="mod-form-label">Mobile Phone Number (for SMS alerts)</label>
                   <input
                     type="text"
@@ -1084,14 +1229,16 @@ export default function IMNotificationGroups() {
                     Notification Channels
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px" }}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(editingMember.isInAppEnabled)}
-                        onChange={(e) => setEditingMember({ ...editingMember, isInAppEnabled: e.target.checked })}
-                      />
-                      <span>Enable In-App Navbar Notifications</span>
-                    </label>
+                    {!isManualMember(editingMember) && (
+                      <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px" }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingMember.isInAppEnabled)}
+                          onChange={(e) => setEditingMember({ ...editingMember, isInAppEnabled: e.target.checked })}
+                        />
+                        <span>Enable In-App Navbar Notifications</span>
+                      </label>
+                    )}
                     <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px" }}>
                       <input
                         type="checkbox"
@@ -1128,6 +1275,138 @@ export default function IMNotificationGroups() {
                     disabled={saving}
                   >
                     {saving ? "Saving..." : "Save Changes"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: ADD MANUAL CONTACT ── */}
+      {isManualModalOpen && (
+        <div className="im-notif-modal-overlay" onClick={() => setIsManualModalOpen(false)}>
+          <div className="im-notif-modal-card im-notif-modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="im-notif-modal-header">
+              <div className="im-notif-modal-header-main">
+                <div className="im-notif-modal-icon-badge" aria-hidden="true">
+                  <UserPlusIcon />
+                </div>
+                <div>
+                  <h2 className="im-notif-modal-title">Add Manual Contact</h2>
+                  <p className="im-notif-modal-subtitle">
+                    {activeGroup === "GROUP_1" ? "Notification Group 1" : "Notification Group 2"} • Email &amp; SMS alerts
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="im-notif-modal-close"
+                onClick={() => setIsManualModalOpen(false)}
+                title="Close modal"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleAddManualContact} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+              <div className="im-notif-modal-body" style={{ gap: "16px", padding: "20px" }}>
+                <div className="im-notif-field">
+                  <label className="mod-form-label">Full Name *</label>
+                  <input
+                    type="text"
+                    className="mod-form-input"
+                    placeholder="e.g., Alex Morgan"
+                    value={manualContactForm.name}
+                    onChange={(e) => setManualContactForm({ ...manualContactForm, name: e.target.value })}
+                    required
+                    autoFocus
+                  />
+                </div>
+
+                <div className="im-notif-manual-grid">
+                  <div className="im-notif-field">
+                    <label className="mod-form-label">Email Address</label>
+                    <input
+                      type="email"
+                      className="mod-form-input"
+                      placeholder="name@company.com"
+                      value={manualContactForm.email}
+                      onChange={(e) => setManualContactForm({ ...manualContactForm, email: e.target.value })}
+                    />
+                  </div>
+                  <div className="im-notif-field">
+                    <label className="mod-form-label">Mobile Number</label>
+                    <input
+                      type="text"
+                      className="mod-form-input"
+                      placeholder="+45 12345678"
+                      value={manualContactForm.phoneNumber}
+                      onChange={(e) => setManualContactForm({ ...manualContactForm, phoneNumber: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <p className="im-notif-field-hint">
+                  Enter at least an email address or a mobile number to receive alerts.
+                </p>
+
+                <div className="im-notif-modal-channels-card" style={{ flexDirection: "column", alignItems: "flex-start", gap: "10px", padding: "14px" }}>
+                  <div className="im-notif-modal-channels-label">Notification Channels</div>
+                  <div className="im-notif-channel-cards">
+                    <label className={`im-notif-channel-card email ${manualContactForm.isEmailEnabled ? "active" : ""}`}>
+                      <div className="im-notif-channel-card-left">
+                        <div className="im-notif-channel-card-icon">
+                          <EmailIcon />
+                        </div>
+                        <div>
+                          <div className="im-notif-channel-card-title">Email</div>
+                          <div className="im-notif-channel-card-sub">Enable Email Notifications</div>
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(manualContactForm.isEmailEnabled)}
+                        onChange={(e) => setManualContactForm({ ...manualContactForm, isEmailEnabled: e.target.checked })}
+                      />
+                    </label>
+
+                    <label className={`im-notif-channel-card sms ${manualContactForm.isSmsEnabled ? "active" : ""}`}>
+                      <div className="im-notif-channel-card-left">
+                        <div className="im-notif-channel-card-icon">
+                          <PhoneIcon />
+                        </div>
+                        <div>
+                          <div className="im-notif-channel-card-title">SMS</div>
+                          <div className="im-notif-channel-card-sub">Enable SMS Notifications</div>
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(manualContactForm.isSmsEnabled)}
+                        onChange={(e) => setManualContactForm({ ...manualContactForm, isSmsEnabled: e.target.checked })}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="im-notif-modal-footer">
+                <span className="im-notif-manual-note">Follows group notification rules</span>
+                <div className="im-notif-modal-footer-actions">
+                  <button
+                    type="button"
+                    className="mod-btn-outline"
+                    onClick={() => setIsManualModalOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="mod-btn-primary im-btn-primary"
+                    disabled={saving}
+                  >
+                    {saving ? "Adding..." : "Add Manual Contact"}
                   </button>
                 </div>
               </div>

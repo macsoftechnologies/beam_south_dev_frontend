@@ -276,12 +276,12 @@ export default function SIDashboard() {
       {/* ── KPIs ── */}
       <div className="dash-kpis">
         <StatCard 
-          label="This Week" 
-          value={stats.thisWeek || 0} 
-          accent="#8B5CF6" 
-          icon="eye" 
-          sub="inspections done" 
-          foot={<><TrendPill pct={weekGrowth} /> <span style={{marginLeft: 4, color:'var(--text-muted)'}}>vs last week</span></>} 
+          label="Total Inspections" 
+          value={stats.totalInspections || 0} 
+          accent="#583C66" 
+          valColor="#583C66" 
+          icon="layers" 
+          sub="all time recorded" 
         />
         <StatCard 
           label="This Month" 
@@ -292,12 +292,12 @@ export default function SIDashboard() {
         />
 
         <StatCard 
-          label="Total Inspections" 
-          value={stats.totalInspections || 0} 
-          accent="#583C66" 
-          valColor="#583C66" 
-          icon="layers" 
-          sub="all time recorded" 
+          label="This Week" 
+          value={stats.thisWeek || 0} 
+          accent="#8B5CF6" 
+          icon="eye" 
+          sub="inspections done" 
+          foot={<><TrendPill pct={weekGrowth} /> <span style={{marginLeft: 4, color:'var(--text-muted)'}}>vs last week</span></>} 
         />
 
         <StatCard 

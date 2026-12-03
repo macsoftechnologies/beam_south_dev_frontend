@@ -55,9 +55,12 @@ export function SSOHandler({ children }) {
         const userData = {
           id: data.id || (data.user_info && data.user_info.adminId) || 1,
           username: data.username || (data.user_info && data.user_info.name) || 'superadmin',
+          name: (data.user_info && data.user_info.name) || data.name || data.username || 'Superadmin',
           userType: 'SuperAdmin',
           role: 'SuperAdmin',
           empId: data.empId || 1,
+          email: (data.user_info && data.user_info.email) || data.email || '',
+          phone: (data.user_info && data.user_info.mobileNumber) || data.phone || data.phonenumber || '',
         };
         const userDataStr = JSON.stringify(userData);
 

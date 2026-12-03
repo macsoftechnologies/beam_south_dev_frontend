@@ -303,22 +303,32 @@ const initialForm = {
   gatekeeperInformed: null, gatekeeperName: "",
   noFurtherInvestigation: false,
   lateSubmissionReason: "",
-  submitterName: getLoggedInUser(), signature: false
+  submitterName: getLoggedInUser(), submitterEmail: "", submitterPhone: "", signature: false
 };
 
 function IMCreate() {
   const navigate = useNavigate();
-  const [form, setForm] = useState(initialForm);
-  const [userContact, setUserContact] = useState(getUserContactDetails);
+  const initialContact = getUserContactDetails();
+  const [form, setForm] = useState(() => ({
+    ...initialForm,
+    submitterName: initialForm.submitterName && initialForm.submitterName !== "User" ? initialForm.submitterName : (initialContact.name || initialForm.submitterName),
+    submitterEmail: initialContact.email || "",
+    submitterPhone: initialContact.phone || "",
+  }));
+  const [userContact, setUserContact] = useState(initialContact);
+  const submitterEditedRef = React.useRef({ name: false, email: false, phone: false });
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     fetchCurrentUserContact().then(c => {
       if (c) {
         setUserContact(c);
-        if (c.name && (!form.submitterName || form.submitterName === "User")) {
-          setForm(prev => ({ ...prev, submitterName: c.name }));
-        }
+        setForm(prev => ({
+          ...prev,
+          submitterName: (!submitterEditedRef.current.name && (c.name || prev.submitterName)) ? (c.name || prev.submitterName) : prev.submitterName,
+          submitterEmail: !submitterEditedRef.current.email ? (c.email || "") : prev.submitterEmail,
+          submitterPhone: !submitterEditedRef.current.phone ? (c.phone || "") : prev.submitterPhone,
+        }));
       }
     });
   }, []);
@@ -665,9 +675,10 @@ function IMCreate() {
         gatekeeperInformed: form.gatekeeperInformed,
         gatekeeperName: form.gatekeeperName,
         noFurtherInvestigation: form.noFurtherInvestigation || false,
-        submittedBy: form.submitterName || getLoggedInUser() || "User",
+        submittedBy: form.submitterName?.trim() || userContact.name || getLoggedInUser() || "User",
         submittedById: loggedUser?.id || undefined,
-        submittedByEmail: loggedUser?.email || undefined,
+        submittedByEmail: form.submitterEmail?.trim() || userContact.email || loggedUser?.email || undefined,
+        submittedByPhone: form.submitterPhone?.trim() || userContact.phone || undefined,
         lateSubmissionReason: sla.isLate ? form.lateSubmissionReason?.trim() : undefined,
         signature: null,
         locationMapImage: locationMapImage || undefined,
@@ -1329,15 +1340,40 @@ function IMCreate() {
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "16px" }}>
                   <div className="mod-form-group" style={{ marginBottom: 0 }}>
                     <label className="mod-form-label">Submitted By (Name) <span style={{ color: "#DC2626" }}>*</span></label>
-                    <input name="submitterName" type="text" className="mod-form-input" value={form.submitterName || userContact.name} onChange={handleChange} placeholder="Enter your full name" readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} />
+                    <input
+                      name="submitterName"
+                      type="text"
+                      className="mod-form-input"
+                      value={form.submitterName || userContact.name}
+                      readOnly
+                      disabled
+                      placeholder="Enter your full name"
+                      style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                    />
                   </div>
                   <div className="mod-form-group" style={{ marginBottom: 0 }}>
                     <label className="mod-form-label">Email Address</label>
-                    <input type="text" className="mod-form-input" value={userContact.email || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} />
+                    <input
+                      name="submitterEmail"
+                      type="email"
+                      className="mod-form-input"
+                      value={form.submitterEmail || "—"}
+                      readOnly
+                      disabled
+                      style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                    />
                   </div>
                   <div className="mod-form-group" style={{ marginBottom: 0 }}>
                     <label className="mod-form-label">Contact Number</label>
-                    <input type="text" className="mod-form-input" value={userContact.phone || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} />
+                    <input
+                      name="submitterPhone"
+                      type="text"
+                      className="mod-form-input"
+                      value={form.submitterPhone || "—"}
+                      readOnly
+                      disabled
+                      style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
+                    />
                   </div>
                 </div>
               </div>

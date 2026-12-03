@@ -676,10 +676,10 @@ function SODetails() {
               <div>{obs.createdByUserName || obs.createdByRole}</div>
 
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Reporter Email</div>
-              <div>{userContact.email || "—"}</div>
+              <div>{obs.createdByEmail || "—"}</div>
 
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Reporter Contact</div>
-              <div>{userContact.phone || "—"}</div>
+              <div>{obs.createdByPhone || "—"}</div>
 
               <div style={{ color: "var(--text-muted)", fontWeight: 600 }}>Observation Date & Time</div>
               <div>

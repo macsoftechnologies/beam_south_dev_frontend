@@ -109,13 +109,24 @@ function SOCreate() {
   const fileInputRef = useRef(null);
 
   const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
-  const [userContact, setUserContact] = useState(getUserContactDetails);
+  const initialContact = getUserContactDetails();
+  const [userContact, setUserContact] = useState(initialContact);
+  const [submitterName, setSubmitterName] = useState(initialContact.name || "");
+  const [submitterEmail, setSubmitterEmail] = useState(initialContact.email || "");
+  const [submitterPhone, setSubmitterPhone] = useState(initialContact.phone || "");
+  const submitterEditedRef = useRef({ name: false, email: false, phone: false });
 
   useEffect(() => {
+    if (isEditMode) return;
     fetchCurrentUserContact().then(c => {
-      if (c) setUserContact(c);
+      if (c) {
+        setUserContact(c);
+        if (!submitterEditedRef.current.name) setSubmitterName(c.name || "");
+        if (!submitterEditedRef.current.email) setSubmitterEmail(c.email || "");
+        if (!submitterEditedRef.current.phone) setSubmitterPhone(c.phone || "");
+      }
     });
-  }, []);
+  }, [isEditMode]);
   const modCtx = useMemo(() => getModuleUserContext("safety-observations", currentUser), [currentUser]);
   const isContractor = modCtx.isContractor;
   const isDepartment = modCtx.isDepartment;
@@ -191,6 +202,9 @@ function SOCreate() {
           setSelectedRooms(roomsArr);
         }
         if (obs.locationMapImage) setLocationMapImage(obs.locationMapImage);
+        setSubmitterName(obs.createdByUserName || "");
+        setSubmitterEmail(obs.createdByEmail || "");
+        setSubmitterPhone(obs.createdByPhone || "");
       } catch (err) {
         console.error("Failed to load observation details for editing:", err);
         alert(err.response?.data?.message || "Failed to load observation details.");
@@ -599,7 +613,9 @@ function SOCreate() {
         setTimeout(() => navigate(`/safety-observations/details/${id}`), 1200);
       } else {
         formData.append("createdByUserId", currentUser.id || "");
-        formData.append("createdByUserName", currentUser.username || currentUser.name || "User");
+        formData.append("createdByUserName", submitterName.trim() || currentUser.name || currentUser.username || userContact.name || "User");
+        if (submitterEmail.trim()) formData.append("createdByEmail", submitterEmail.trim());
+        if (submitterPhone.trim()) formData.append("createdByPhone", submitterPhone.trim());
         formData.append("createdByRole", userRole);
         const cId = isContractor ? modCtx.contractorId : null;
         if (cId) formData.append("createdByContractorId", cId);
@@ -1304,18 +1320,20 @@ function SOCreate() {
                 <input
                   type="text"
                   className="mod-form-input"
-                  value={userContact.name}
+                  value={submitterName || "—"}
                   readOnly
+                  disabled
                   style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
                 />
               </div>
               <div className="mod-form-group" style={{ marginBottom: 0 }}>
                 <label className="mod-form-label">Email Address</label>
                 <input
-                  type="text"
+                  type="email"
                   className="mod-form-input"
-                  value={userContact.email || "—"}
+                  value={submitterEmail || "—"}
                   readOnly
+                  disabled
                   style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
                 />
               </div>
@@ -1324,8 +1342,9 @@ function SOCreate() {
                 <input
                   type="text"
                   className="mod-form-input"
-                  value={userContact.phone || "—"}
+                  value={submitterPhone || "—"}
                   readOnly
+                  disabled
                   style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
                 />
               </div>

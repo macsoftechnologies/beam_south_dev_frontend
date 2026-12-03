@@ -921,12 +921,25 @@ export default function IMDetails() {
   const [huGatekeeperInformed, setHuGatekeeperInformed] = useState(null);
   const [huGatekeeperName, setHuGatekeeperName] = useState("");
   const [huSubmitterName, setHuSubmitterName] = useState(() => getLoggedInUser());
-  const [userContact, setUserContact] = useState(getUserContactDetails);
+  const initialUserContact = getUserContactDetails();
+  const [userContact, setUserContact] = useState(initialUserContact);
+  const [irSubmittedByEmail, setIrSubmittedByEmail] = useState(() => initialUserContact.email || "");
+  const [irSubmittedByPhone, setIrSubmittedByPhone] = useState(() => initialUserContact.phone || "");
+  const [invSubmittedByEmail, setInvSubmittedByEmail] = useState(() => initialUserContact.email || "");
+  const [invSubmittedByPhone, setInvSubmittedByPhone] = useState(() => initialUserContact.phone || "");
+  const irContactEditedRef = useRef({ email: false, phone: false });
+  const invContactEditedRef = useRef({ email: false, phone: false });
 
   useEffect(() => {
     if (isPublicReadOnly) return;
     fetchCurrentUserContact().then(c => {
-      if (c) setUserContact(c);
+      if (c) {
+        setUserContact(c);
+        if (!irContactEditedRef.current.email) setIrSubmittedByEmail(c.email || "");
+        if (!irContactEditedRef.current.phone) setIrSubmittedByPhone(c.phone || "");
+        if (!invContactEditedRef.current.email) setInvSubmittedByEmail(c.email || "");
+        if (!invContactEditedRef.current.phone) setInvSubmittedByPhone(c.phone || "");
+      }
     });
   }, [isPublicReadOnly]);
   const [huSignature, setHuSignature] = useState(false);
@@ -2133,6 +2146,14 @@ export default function IMDetails() {
         if (ir.potentialSeverity) setIrPotentialSeverity(extractSevNum(ir.potentialSeverity));
         if (ir.description) setIrDescription(ir.description);
         if (ir.submittedBy) setIrSubmittedBy(ir.submittedBy);
+        if (ir.submittedByEmail) {
+          setIrSubmittedByEmail(ir.submittedByEmail);
+          irContactEditedRef.current.email = true;
+        }
+        if (ir.submittedByPhone) {
+          setIrSubmittedByPhone(ir.submittedByPhone);
+          irContactEditedRef.current.phone = true;
+        }
         if (ir.signature) setIrSubSignature(ir.signature);
         if (ir.lateSubmissionReason) setIrLateReason(ir.lateSubmissionReason);
         if (ir.photos) {
@@ -2166,6 +2187,14 @@ export default function IMDetails() {
       const inv = rawIncident.investigation || rawIncident.incident_investigation || {};
       const fallbackDesc = (ir && ir.description) || primaryDesc || (hu && (hu.descriptionWhatHappened || hu.whatHappened)) || "";
       if (inv && typeof inv === "object" && Object.keys(inv).length > 0) {
+        if (inv.submittedByEmail) {
+          setInvSubmittedByEmail(inv.submittedByEmail);
+          invContactEditedRef.current.email = true;
+        }
+        if (inv.submittedByPhone) {
+          setInvSubmittedByPhone(inv.submittedByPhone);
+          invContactEditedRef.current.phone = true;
+        }
         if (inv.investigationDetails) setInvDetails(inv.investigationDetails);
         else if (inv.details) setInvDetails(inv.details);
         else if (fallbackDesc) setInvDetails(fallbackDesc);
@@ -6176,11 +6205,11 @@ export default function IMDetails() {
                   </div>
                   <div className="mod-form-group">
                     <label className="mod-form-label">Email Address</label>
-                    <div className="readonly-box">{headsUpData?.submittedByEmail || incident.reporterEmail || userContact.email || "—"}</div>
+                    <div className="readonly-box">{headsUpData?.submittedByEmail || incident.reporterEmail || "—"}</div>
                   </div>
                   <div className="mod-form-group">
                     <label className="mod-form-label">Contact Number</label>
-                    <div className="readonly-box">{userContact.phone || "—"}</div>
+                    <div className="readonly-box">{headsUpData?.submittedByPhone || incident.reporterPhone || "—"}</div>
                   </div>
                 </div>
               </div>
@@ -7574,13 +7603,13 @@ export default function IMDetails() {
                         <div className="mod-form-group">
                           <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Email Address</label>
                           <div className="readonly-box">
-                            {initialReportData?.submittedByEmail || incident.reporterEmail || userContact.email || "—"}
+                            {initialReportData?.submittedByEmail || incident.reporterEmail || "—"}
                           </div>
                         </div>
                         <div className="mod-form-group">
                           <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Contact Number</label>
                           <div className="readonly-box">
-                            {userContact.phone || "—"}
+                            {initialReportData?.submittedByPhone || incident.reporterPhone || "—"}
                           </div>
                         </div>
                       </div>
@@ -7603,18 +7632,19 @@ export default function IMDetails() {
                             className="mod-form-input"
                             placeholder="Type your full name..."
                             value={irSubmittedBy || userContact.name}
-                            onChange={e => setIrSubmittedBy(e.target.value)}
                             readOnly
+                            disabled
                             style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
                           />
                         </div>
                         <div className="mod-form-group">
                           <label className="mod-form-label" style={{ textTransform: "uppercase" }}>Email Address</label>
                           <input
-                            type="text"
+                            type="email"
                             className="mod-form-input"
-                            value={userContact.email || "—"}
+                            value={irSubmittedByEmail || "—"}
                             readOnly
+                            disabled
                             style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
                           />
                         </div>
@@ -7623,8 +7653,9 @@ export default function IMDetails() {
                           <input
                             type="text"
                             className="mod-form-input"
-                            value={userContact.phone || "—"}
+                            value={irSubmittedByPhone || "—"}
                             readOnly
+                            disabled
                             style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }}
                           />
                         </div>
@@ -7805,8 +7836,13 @@ export default function IMDetails() {
                               formData.append("lateSubmissionReason", irLateReason.trim());
                             }
                             const loggedInUserObj = getLoggedInUserObj();
-                            if (loggedInUserObj?.email) {
-                              formData.append("submittedByEmail", loggedInUserObj.email);
+                            const resolvedIrEmail = (irSubmittedByEmail || userContact.email || loggedInUserObj?.email || "").trim();
+                            const resolvedIrPhone = (irSubmittedByPhone || userContact.phone || "").trim();
+                            if (resolvedIrEmail) {
+                              formData.append("submittedByEmail", resolvedIrEmail);
+                            }
+                            if (resolvedIrPhone) {
+                              formData.append("submittedByPhone", resolvedIrPhone);
                             }
                             if (loggedInUserObj?.id) {
                               formData.append("submittedById", String(loggedInUserObj.id));
@@ -9837,11 +9873,11 @@ export default function IMDetails() {
                           </div>
                           <div className="mod-form-group">
                             <label className="mod-form-label">Email Address</label>
-                            <div className="readonly-box">{investigationData?.submittedByEmail || userContact.email || "—"}</div>
+                            <div className="readonly-box">{investigationData?.submittedByEmail || "—"}</div>
                           </div>
                           <div className="mod-form-group">
                             <label className="mod-form-label">Contact Number</label>
-                            <div className="readonly-box">{userContact.phone || "—"}</div>
+                            <div className="readonly-box">{investigationData?.submittedByPhone || "—"}</div>
                           </div>
                           <div className="mod-form-group">
                             <label className="mod-form-label">Date</label>
@@ -9858,10 +9894,10 @@ export default function IMDetails() {
                     ) : (
                       <div style={{ border: "1px dashed var(--border-color)", borderRadius: 8, padding: "16px", background: "var(--bg-dark)", width: "100%" }}>
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
-                          <div className="mod-form-group"><label className="mod-form-label">Investigator Name</label><input className="mod-form-input" value={invInvName} onChange={e => setInvInvName(e.target.value)} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
+                          <div className="mod-form-group"><label className="mod-form-label">Investigator Name</label><input className="mod-form-input" value={invInvName} readOnly disabled style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
                           <div className="mod-form-group"><label className="mod-form-label">Role</label><input className="mod-form-input" value={invInvRole} onChange={e => setInvInvRole(e.target.value)} /></div>
-                          <div className="mod-form-group"><label className="mod-form-label">Email Address</label><input className="mod-form-input" value={userContact.email || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
-                          <div className="mod-form-group"><label className="mod-form-label">Contact Number</label><input className="mod-form-input" value={userContact.phone || "—"} readOnly style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
+                          <div className="mod-form-group"><label className="mod-form-label">Email Address</label><input type="email" className="mod-form-input" value={invSubmittedByEmail || "—"} readOnly disabled style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
+                          <div className="mod-form-group"><label className="mod-form-label">Contact Number</label><input type="text" className="mod-form-input" value={invSubmittedByPhone || "—"} readOnly disabled style={{ backgroundColor: "var(--bg-dark)", cursor: "not-allowed", color: "var(--text-muted)", opacity: 0.85 }} /></div>
                           <div className="mod-form-group">
                             <label className="mod-form-label">Date</label>
                             <input
@@ -10164,7 +10200,8 @@ export default function IMDetails() {
                                 actionType: "CORRECTIVE"
                               })),
                               ...(invLateReason?.trim() ? { lateSubmissionReason: invLateReason.trim() } : {}),
-                              ...(getLoggedInUserObj()?.email ? { submittedByEmail: getLoggedInUserObj().email } : {}),
+                              ...((invSubmittedByEmail || userContact.email || getLoggedInUserObj()?.email) ? { submittedByEmail: (invSubmittedByEmail || userContact.email || getLoggedInUserObj()?.email).trim() } : {}),
+                              ...((invSubmittedByPhone || userContact.phone) ? { submittedByPhone: (invSubmittedByPhone || userContact.phone).trim() } : {}),
                               ...(getLoggedInUserObj()?.id ? { submittedById: Number(getLoggedInUserObj().id) } : {})
                             };
                             await saveInvestigation(id, payload);

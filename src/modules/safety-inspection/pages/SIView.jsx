@@ -746,8 +746,7 @@ export default function SIView() {
                     <span className={`siview-badge badge-${rawStatus}`}>
                       {rawStatus === 'na' ? 'Not Applicable' :
                         rawStatus === 'green' ? (item.isGoodPractice || issuesList.some(iss => iss.type === 'green' || iss.isGoodPractice) ? 'Passed • Good Practice' : 'Passed') :
-                          rawStatus === 'yellow' ? 'Warning / Issue' :
-                            rawStatus === 'red' ? 'Critical Action Needed' : rawStatus}
+                          (rawStatus === 'yellow' || rawStatus === 'red') ? 'Safety Observation' : rawStatus}
                     </span>
                   </div>
                 </div>

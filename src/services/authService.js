@@ -51,12 +51,13 @@ export const getUserContactDetails = () => {
     try {
         const u = localStorage.getItem("user");
         const parsed = u ? JSON.parse(u) : {};
-        const temp = (() => {
+        const hasLoggedUser = Boolean(parsed && (parsed.id || parsed.username));
+        const temp = !hasLoggedUser ? (() => {
             try { return JSON.parse(localStorage.getItem("tempUser") || "{}"); } catch { return {}; }
-        })();
+        })() : {};
         
         const name = parsed.employeeName || parsed.name || parsed.username || temp.username || "User";
-        const email = parsed.email || temp.email || (['superadmin', 'admin'].includes(String(parsed.role || parsed.userType || '').toLowerCase()) ? 'superadmin@safesiteworks.com' : "");
+        const email = parsed.email || temp.email || "";
         const phone = parsed.phone || parsed.phonenumber || temp.phonenumber || "";
         const role = parsed.role || parsed.userType || temp.userType || "";
         const company = parsed.subContractorName || parsed.companyName || temp.companyName || "";
@@ -69,9 +70,9 @@ export const getUserContactDetails = () => {
 
 export const fetchCurrentUserContact = async () => {
     try {
-        const cached = getUserContactDetails();
-        if (cached.email && cached.phone) {
-            return cached;
+        const token = localStorage.getItem("token") || localStorage.getItem("access_token");
+        if (!token) {
+            return getUserContactDetails();
         }
         const res = await api.get("/auth/profile");
         if (res.data?.user) {

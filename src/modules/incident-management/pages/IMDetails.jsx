@@ -28,6 +28,12 @@ import { AnalogTimePicker } from "./IMCreate";
 import { openLocationMapInNewTab } from "../../../utils/locationMapUrl";
 import { useViewLocationMap } from "../../../utils/locationMapFallback";
 import IncidentPhotoUploader from "../components/IncidentPhotoUploader";
+import {
+  SAFETY_CATEGORIES,
+  getSafetySubcategories,
+  formatSafetySubcategoryForSubmit,
+  parseSafetySubcategory,
+} from "../../../data/safetyCategories";
 
 const getAttachmentUrl = (url) => {
   if (!url) return "#";
@@ -906,6 +912,9 @@ export default function IMDetails() {
   const [huContractor, setHuContractor] = useState("");
   const [huSubContractor, setHuSubContractor] = useState("");
   const [huCategories, setHuCategories] = useState([]);
+  const [huSafetyCategory, setHuSafetyCategory] = useState("");
+  const [huSubcategory, setHuSubcategory] = useState("");
+  const [huCustomSubcategory, setHuCustomSubcategory] = useState("");
   const [huActualSeverity, setHuActualSeverity] = useState("");
   const [huPotentialSeverity, setHuPotentialSeverity] = useState("");
   const [huDescription, setHuDescription] = useState("");
@@ -996,6 +1005,9 @@ export default function IMDetails() {
 
   const [irCategories, setIrCategories] = useState([]);
   const [irCategoriesOther, setIrCategoriesOther] = useState("");
+  const [irSafetyCategory, setIrSafetyCategory] = useState("");
+  const [irSubcategory, setIrSubcategory] = useState("");
+  const [irCustomSubcategory, setIrCustomSubcategory] = useState("");
   const [irActualSeverity, setIrActualSeverity] = useState("");
   const [irPotentialSeverity, setIrPotentialSeverity] = useState("");
   const [irDescription, setIrDescription] = useState("");
@@ -1118,6 +1130,9 @@ export default function IMDetails() {
   const [invFactors, setInvFactors] = useState([]);
   const [invErrors, setInvErrors] = useState({});
   const [invTitle, setInvTitle] = useState("");
+  const [invSafetyCategory, setInvSafetyCategory] = useState("");
+  const [invSubcategory, setInvSubcategory] = useState("");
+  const [invCustomSubcategory, setInvCustomSubcategory] = useState("");
 
   const [invPreSev, setInvPreSev] = useState(null);
   const [invPostSev, setInvPostSev] = useState(null);
@@ -1545,6 +1560,18 @@ export default function IMDetails() {
       showError("Contractor(s) Involved is required");
       return;
     }
+    if (!huSafetyCategory) {
+      showError("Safety Category is required");
+      return;
+    }
+    if (!huSubcategory) {
+      showError("Subcategory is required");
+      return;
+    }
+    if ((huSafetyCategory === "Other" || huSubcategory === "Please Fill") && !huCustomSubcategory?.trim()) {
+      showError("Please specify other safety category detail");
+      return;
+    }
     const currentHuCat = huCategories[0] || "";
     const huConfig = getCategorySeverityConfig(currentHuCat, huActualSeverity);
     const finalActual = huConfig.isActualFixed ? huConfig.actualValue : huActualSeverity;
@@ -1573,6 +1600,8 @@ export default function IMDetails() {
         contractorsInvolved: huContractor,
         subContractor: huSubContractor ? huSubContractor.trim() : undefined,
         categories: huCategories,
+        safetyCategory: huSafetyCategory ? huSafetyCategory.trim() : "",
+        subcategory: huSafetyCategory ? formatSafetySubcategoryForSubmit(huSafetyCategory, huSubcategory, huCustomSubcategory) : "",
         actualSeverity: finalActual && finalActual !== "N/A" ? Number(finalActual) : undefined,
         potentialSeverity: finalPotential && finalPotential !== "N/A" ? Number(finalPotential) : undefined,
         isHipo: Number(finalActual) >= 4 || Number(finalPotential) >= 4,
@@ -1846,6 +1875,12 @@ export default function IMDetails() {
         huCatList = Array.isArray(inc.categories) ? inc.categories : (inc.category ? [inc.category] : []);
       }
       setHuCategories(huCatList);
+      const huSafCat = hu.safetyCategory || inc.safetyCategory || "";
+      const huRawSub = hu.safetyCategory ? (hu.subcategory || "") : (hu.subcategory || inc.subcategory || "");
+      const huParsedSub = parseSafetySubcategory(huSafCat, huRawSub);
+      setHuSafetyCategory(huSafCat);
+      setHuSubcategory(huParsedSub.subcategory);
+      setHuCustomSubcategory(huParsedSub.customSubcategory);
       const loadedAct = extractSevNum(hu.actualSeverity || inc.actualSeverity || "");
       const config = getCategorySeverityConfig(huCatList[0] || "", loadedAct);
       const finalAct = config.isActualFixed ? config.actualValue : (loadedAct || "");
@@ -1961,6 +1996,16 @@ export default function IMDetails() {
       if (otherCat) {
         setIrCategoriesOther(otherCat.replace("Other: ", ""));
       }
+
+      // Hydrate Initial Report Safety Category & Subcategory (IR -> Heads-Up -> Incident)
+      const irSafCat = (ir && ir.safetyCategory) || hu.safetyCategory || inc.safetyCategory || "";
+      const irRawSub = (ir && ir.safetyCategory)
+        ? (ir.subcategory || "")
+        : ((ir && ir.subcategory) || hu.subcategory || inc.subcategory || "");
+      const irParsedSub = parseSafetySubcategory(irSafCat, irRawSub);
+      setIrSafetyCategory(irSafCat);
+      setIrSubcategory(irParsedSub.subcategory);
+      setIrCustomSubcategory(irParsedSub.customSubcategory);
 
       // 4. Prefill Incident Description (only description of what happened)
       const primaryDesc = hu.descriptionWhatHappened || hu.whatHappened || inc.description || inc.details || "";
@@ -2185,6 +2230,14 @@ export default function IMDetails() {
 
       // 8. Load saved Investigation data if present
       const inv = rawIncident.investigation || rawIncident.incident_investigation || {};
+      const invSafCat = (inv && inv.safetyCategory) || (ir && ir.safetyCategory) || hu.safetyCategory || inc.safetyCategory || "";
+      const invRawSub = (inv && inv.safetyCategory)
+        ? (inv.subcategory || "")
+        : ((inv && inv.subcategory) || ((ir && ir.safetyCategory) ? (ir.subcategory || "") : (hu.subcategory || inc.subcategory || "")));
+      const invParsedSub = parseSafetySubcategory(invSafCat, invRawSub);
+      setInvSafetyCategory(invSafCat);
+      setInvSubcategory(invParsedSub.subcategory);
+      setInvCustomSubcategory(invParsedSub.customSubcategory);
       const fallbackDesc = (ir && ir.description) || primaryDesc || (hu && (hu.descriptionWhatHappened || hu.whatHappened)) || "";
       if (inv && typeof inv === "object" && Object.keys(inv).length > 0) {
         if (inv.submittedByEmail) {
@@ -4754,6 +4807,17 @@ export default function IMDetails() {
                       ) : "—"}
                     </dd>
                   </div>
+                  {(incident.safetyCategory || headsUpData?.safetyCategory || initialReportData?.safetyCategory || investigationData?.safetyCategory) && (
+                    <div>
+                      <dt style={{ color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "4px" }}>Safety Category &amp; Subcategory</dt>
+                      <dd style={{ fontWeight: 500, fontSize: "14px", color: "var(--text-main)" }}>
+                        {investigationData?.safetyCategory || initialReportData?.safetyCategory || headsUpData?.safetyCategory || incident.safetyCategory}
+                        {(investigationData?.subcategory || initialReportData?.subcategory || headsUpData?.subcategory || incident.subcategory)
+                          ? ` — ${investigationData?.subcategory || initialReportData?.subcategory || headsUpData?.subcategory || incident.subcategory}`
+                          : ""}
+                      </dd>
+                    </div>
+                  )}
                   {incident.subContractor && (
                     <div>
                       <dt style={{ color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "4px" }}>Sub Contractor</dt>
@@ -5573,6 +5637,59 @@ export default function IMDetails() {
                   })()}
                 </div>
 
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginTop: "16px" }}>
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">Safety Category <span style={{ color: "#DC2626" }}>*</span></label>
+                    <select
+                      className="mod-form-select"
+                      value={huSafetyCategory}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setHuSafetyCategory(val);
+                        setHuSubcategory(val === "Other" ? "Please Fill" : "");
+                        setHuCustomSubcategory("");
+                      }}
+                    >
+                      <option value="">-- Select category --</option>
+                      {SAFETY_CATEGORIES.map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">Subcategory <span style={{ color: "#DC2626" }}>*</span></label>
+                    <select
+                      className="mod-form-select"
+                      value={huSubcategory}
+                      disabled={!huSafetyCategory}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setHuSubcategory(val);
+                        if (val !== "Please Fill") setHuCustomSubcategory("");
+                      }}
+                    >
+                      <option value="">-- Select subcategory --</option>
+                      {getSafetySubcategories(huSafetyCategory).map(s => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {(huSafetyCategory === "Other" || huSubcategory === "Please Fill") && (
+                  <div className="mod-form-group" style={{ marginTop: "12px" }}>
+                    <label className="mod-form-label">Specify Other Detail <span style={{ color: "#DC2626" }}>*</span></label>
+                    <input
+                      type="text"
+                      className="mod-form-input"
+                      placeholder="Enter custom safety category detail..."
+                      value={huCustomSubcategory}
+                      onChange={(e) => setHuCustomSubcategory(e.target.value)}
+                    />
+                  </div>
+                )}
+
                 {(() => {
                   const currentHuCat = huCategories[0] || "";
                   const huSevConfig = getCategorySeverityConfig(currentHuCat, huActualSeverity);
@@ -6099,6 +6216,21 @@ export default function IMDetails() {
                     </div>
                   </div>
                 </div>
+
+                {(huSafetyCategory || huSubcategory || huCustomSubcategory) && (
+                  <div className="grid-2" style={{ marginTop: "14px", gap: "14px" }}>
+                    <div className="mod-form-group">
+                      <label className="mod-form-label">Safety Category</label>
+                      <div className="readonly-box">{huSafetyCategory || "—"}</div>
+                    </div>
+                    <div className="mod-form-group">
+                      <label className="mod-form-label">Subcategory</label>
+                      <div className="readonly-box">
+                        {formatSafetySubcategoryForSubmit(huSafetyCategory, huSubcategory, huCustomSubcategory) || "—"}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <hr style={{ margin: "20px 0", borderColor: "var(--border-color)", borderStyle: "dashed" }} />
 
@@ -6760,6 +6892,70 @@ export default function IMDetails() {
                       <div className="mod-form-group" style={{ marginTop: 12, maxWidth: "480px" }}>
                         <label className="mod-form-label">Other Category</label>
                         <input className="mod-form-input" placeholder="Specify other incident category..." value={irCategoriesOther} onChange={e => setIrCategoriesOther(e.target.value)} />
+                      </div>
+                    )}
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginTop: "16px" }}>
+                      <div className="mod-form-group">
+                        <label className="mod-form-label">Safety Category <span style={{ color: "#DC2626" }}>*</span></label>
+                        <select
+                          className="mod-form-select"
+                          style={irErrors.irSafetyCategory ? { borderColor: "#DC2626" } : undefined}
+                          value={irSafetyCategory}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setIrSafetyCategory(val);
+                            setIrSubcategory(val === "Other" ? "Please Fill" : "");
+                            setIrCustomSubcategory("");
+                            setIrErrors(prev => ({ ...prev, irSafetyCategory: null, irSubcategory: null, irCustomSubcategory: null }));
+                          }}
+                        >
+                          <option value="">-- Select category --</option>
+                          {SAFETY_CATEGORIES.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                        {irErrors.irSafetyCategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{irErrors.irSafetyCategory}</span>}
+                      </div>
+
+                      <div className="mod-form-group">
+                        <label className="mod-form-label">Subcategory <span style={{ color: "#DC2626" }}>*</span></label>
+                        <select
+                          className="mod-form-select"
+                          style={irErrors.irSubcategory ? { borderColor: "#DC2626" } : undefined}
+                          value={irSubcategory}
+                          disabled={!irSafetyCategory}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setIrSubcategory(val);
+                            if (val !== "Please Fill") setIrCustomSubcategory("");
+                            setIrErrors(prev => ({ ...prev, irSubcategory: null, irCustomSubcategory: null }));
+                          }}
+                        >
+                          <option value="">-- Select subcategory --</option>
+                          {getSafetySubcategories(irSafetyCategory).map(s => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                        {irErrors.irSubcategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{irErrors.irSubcategory}</span>}
+                      </div>
+                    </div>
+
+                    {(irSafetyCategory === "Other" || irSubcategory === "Please Fill") && (
+                      <div className="mod-form-group" style={{ marginTop: "12px" }}>
+                        <label className="mod-form-label">Specify Other Detail <span style={{ color: "#DC2626" }}>*</span></label>
+                        <input
+                          type="text"
+                          className="mod-form-input"
+                          style={irErrors.irCustomSubcategory ? { borderColor: "#DC2626" } : undefined}
+                          placeholder="Enter custom safety category detail..."
+                          value={irCustomSubcategory}
+                          onChange={(e) => {
+                            setIrCustomSubcategory(e.target.value);
+                            if (irErrors.irCustomSubcategory) setIrErrors(prev => ({ ...prev, irCustomSubcategory: null }));
+                          }}
+                        />
+                        {irErrors.irCustomSubcategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{irErrors.irCustomSubcategory}</span>}
                       </div>
                     )}
 
@@ -7768,6 +7964,11 @@ export default function IMDetails() {
                             if (!irDescription?.trim()) newErrors.irDescription = "Incident description is required";
                             if (!irInitialRootCause?.trim()) newErrors.irInitialRootCause = "Initial root cause is required";
                             if (!irCategories || irCategories.length === 0) newErrors.irCategories = "Incident category is required";
+                            if (!irSafetyCategory) newErrors.irSafetyCategory = "Safety Category is required";
+                            if (!irSubcategory) newErrors.irSubcategory = "Subcategory is required";
+                            if ((irSafetyCategory === "Other" || irSubcategory === "Please Fill") && !irCustomSubcategory?.trim()) {
+                              newErrors.irCustomSubcategory = "Please specify other safety category detail";
+                            }
 
                             const currentSubmitCat = irCategories[0] || "";
                             const submitSevConfig = getCategorySeverityConfig(currentSubmitCat, irActualSeverity);
@@ -7809,6 +8010,8 @@ export default function IMDetails() {
                               if (newErrors.irTitle) {
                                 showError(newErrors.irTitle);
                                 document.getElementById("initial-report-incident-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                              } else if (newErrors.irSafetyCategory || newErrors.irSubcategory || newErrors.irCustomSubcategory) {
+                                showError(newErrors.irSafetyCategory || newErrors.irSubcategory || newErrors.irCustomSubcategory);
                               } else if (newErrors.irLateReason) {
                                 showError(newErrors.irLateReason);
                               } else if (newErrors.irActualSeverity) {
@@ -7925,6 +8128,11 @@ export default function IMDetails() {
                             // 6. Categories & Body Parts
                             const finalCategories = irCategories.map(c => (c === "Other" || c === "Others") && irCategoriesOther ? `Other: ${irCategoriesOther}` : c);
                             formData.append("categories", JSON.stringify(finalCategories));
+                            formData.append("safetyCategory", irSafetyCategory ? irSafetyCategory.trim() : "");
+                            formData.append(
+                              "subcategory",
+                              irSafetyCategory ? formatSafetySubcategoryForSubmit(irSafetyCategory, irSubcategory, irCustomSubcategory) : ""
+                            );
                             formData.append("accidentCategories", JSON.stringify(irAccidentCategories));
                             formData.append("injuryTypes", JSON.stringify(irInjuryTypes));
                             formData.append("injuryOtherText", irInjuryOtherText || "");
@@ -8367,6 +8575,69 @@ export default function IMDetails() {
                       />
                       {invErrors.invTitle && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{invErrors.invTitle}</span>}
                     </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginTop: "14px" }}>
+                      <div className="mod-form-group">
+                        <label className="mod-form-label">Safety Category <span style={{ color: "#DC2626" }}>*</span></label>
+                        <select
+                          className="mod-form-select"
+                          style={invErrors.invSafetyCategory ? { borderColor: "#DC2626" } : undefined}
+                          value={invSafetyCategory}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setInvSafetyCategory(val);
+                            setInvSubcategory(val === "Other" ? "Please Fill" : "");
+                            setInvCustomSubcategory("");
+                            setInvErrors(prev => ({ ...prev, invSafetyCategory: null, invSubcategory: null, invCustomSubcategory: null }));
+                          }}
+                        >
+                          <option value="">-- Select category --</option>
+                          {SAFETY_CATEGORIES.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                        {invErrors.invSafetyCategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{invErrors.invSafetyCategory}</span>}
+                      </div>
+
+                      <div className="mod-form-group">
+                        <label className="mod-form-label">Subcategory <span style={{ color: "#DC2626" }}>*</span></label>
+                        <select
+                          className="mod-form-select"
+                          style={invErrors.invSubcategory ? { borderColor: "#DC2626" } : undefined}
+                          value={invSubcategory}
+                          disabled={!invSafetyCategory}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setInvSubcategory(val);
+                            if (val !== "Please Fill") setInvCustomSubcategory("");
+                            setInvErrors(prev => ({ ...prev, invSubcategory: null, invCustomSubcategory: null }));
+                          }}
+                        >
+                          <option value="">-- Select subcategory --</option>
+                          {getSafetySubcategories(invSafetyCategory).map(s => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                        {invErrors.invSubcategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{invErrors.invSubcategory}</span>}
+                      </div>
+                    </div>
+
+                    {(invSafetyCategory === "Other" || invSubcategory === "Please Fill") && (
+                      <div className="mod-form-group" style={{ marginTop: "12px" }}>
+                        <label className="mod-form-label">Specify Other Detail <span style={{ color: "#DC2626" }}>*</span></label>
+                        <input
+                          type="text"
+                          className="mod-form-input"
+                          style={invErrors.invCustomSubcategory ? { borderColor: "#DC2626" } : undefined}
+                          placeholder="Enter custom safety category detail..."
+                          value={invCustomSubcategory}
+                          onChange={(e) => {
+                            setInvCustomSubcategory(e.target.value);
+                            if (invErrors.invCustomSubcategory) setInvErrors(prev => ({ ...prev, invCustomSubcategory: null }));
+                          }}
+                        />
+                        {invErrors.invCustomSubcategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{invErrors.invCustomSubcategory}</span>}
+                      </div>
+                    )}
                   </div>
 
                   {/* 1. Investigation Team */}
@@ -10056,6 +10327,18 @@ export default function IMDetails() {
                             newErrors.invTitle = "Incident Title is required.";
                             hasError = true;
                           }
+                          if (!invSafetyCategory) {
+                            newErrors.invSafetyCategory = "Safety Category is required.";
+                            hasError = true;
+                          }
+                          if (!invSubcategory) {
+                            newErrors.invSubcategory = "Subcategory is required.";
+                            hasError = true;
+                          }
+                          if ((invSafetyCategory === "Other" || invSubcategory === "Please Fill") && !invCustomSubcategory?.trim()) {
+                            newErrors.invCustomSubcategory = "Please specify other safety category detail.";
+                            hasError = true;
+                          }
 
                           if (!invMissingExplain || !invMissingExplain.trim()) {
                             newErrors.missingExplain = "Explanation for missing attachments is required.";
@@ -10066,6 +10349,8 @@ export default function IMDetails() {
                             setInvErrors(newErrors);
                             if (newErrors.invTitle) {
                               showError(newErrors.invTitle);
+                            } else if (newErrors.invSafetyCategory || newErrors.invSubcategory || newErrors.invCustomSubcategory) {
+                              showError(newErrors.invSafetyCategory || newErrors.invSubcategory || newErrors.invCustomSubcategory);
                             } else if (newErrors.invLateReason) {
                               showError(newErrors.invLateReason);
                             } else if (newErrors.invEditReason) {
@@ -10079,7 +10364,7 @@ export default function IMDetails() {
                             } else {
                               showError("Please complete all mandatory fields, including the investigation team and explanation for missing attachments.");
                             }
-                            if (newErrors.invTitle) {
+                            if (newErrors.invTitle || newErrors.invSafetyCategory || newErrors.invSubcategory || newErrors.invCustomSubcategory) {
                               document.getElementById("investigation-incident-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
                             } else if (newErrors.invEditReason || newErrors.invEditorName) {
                               document.getElementById("investigation-editor-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -10157,6 +10442,10 @@ export default function IMDetails() {
                                 missingExplanation: invMissingExplain
                               },
                               easyCode: invEasyCode || irEasyCode || "",
+                              safetyCategory: invSafetyCategory ? invSafetyCategory.trim() : "",
+                              subcategory: invSafetyCategory
+                                ? formatSafetySubcategoryForSubmit(invSafetyCategory, invSubcategory, invCustomSubcategory)
+                                : "",
                               ...(invTitle?.trim() ? { title: invTitle.trim() } : {}),
                               ...((isEditingInvestigation && investigationSubmitted) ? {
                                 editedBy: invEditorName || getLoggedInUser(),

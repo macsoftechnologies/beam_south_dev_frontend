@@ -16,6 +16,11 @@ import SeverityDropdown, { getCategorySeverityConfig } from "../components/Sever
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { parseCopenhagenDateTime } from "../../../utils/dateUtils";
 import IncidentPhotoUploader from "../components/IncidentPhotoUploader";
+import {
+  SAFETY_CATEGORIES,
+  getSafetySubcategories,
+  formatSafetySubcategoryForSubmit,
+} from "../../../data/safetyCategories";
 
 export const AnalogTimePicker = ({ initialTime, onSave, onCancel }) => {
   const [hour, setHour] = useState(12);
@@ -297,7 +302,7 @@ const getLoggedInUserObj = () => {
 
 const initialForm = {
   project: "M3 South", title: "", date: "", time: "", location: "", floor: "", specificLocation: "", contractor: "", subContractor: "",
-  categories: [], actual: "", potential: "", description: "", consequence: "",
+  categories: [], safetyCategory: "", subcategory: "", customSubcategory: "", actual: "", potential: "", description: "", consequence: "",
   envSpillType: [], envSpillOther: "", envSpilledWhat: "", envCause: "", envQuantity: "", envSpecify: [], envSpecifyOther: "",
   immActions: [],
   gatekeeperInformed: null, gatekeeperName: "",
@@ -537,6 +542,11 @@ function IMCreate() {
     const errs = {};
     required.forEach(f => { if (!form[f]) errs[f] = "This field is required"; });
     if (form.categories.length === 0) errs.categories = "Select at least one category";
+    if (!form.safetyCategory) errs.safetyCategory = "Safety Category is required";
+    if (!form.subcategory) errs.subcategory = "Subcategory is required";
+    if ((form.safetyCategory === "Other" || form.subcategory === "Please Fill") && !form.customSubcategory?.trim()) {
+      errs.customSubcategory = "Please specify other safety category detail";
+    }
     const currentCat = form.categories[0] || "";
     const sevConfig = getCategorySeverityConfig(currentCat, form.actual);
     const effActual = sevConfig.isActualFixed ? sevConfig.actualValue : form.actual;
@@ -655,6 +665,10 @@ function IMCreate() {
         contractorsInvolved: isContractor ? (myContractorName || form.contractor) : form.contractor,
         subContractor: form.subContractor ? form.subContractor.trim() : undefined,
         categories: form.categories,
+        safetyCategory: form.safetyCategory ? form.safetyCategory.trim() : undefined,
+        subcategory: form.safetyCategory
+          ? (formatSafetySubcategoryForSubmit(form.safetyCategory, form.subcategory, form.customSubcategory) || undefined)
+          : undefined,
         actualSeverity: finalActual && finalActual !== "N/A" ? Number(finalActual) : undefined,
         potentialSeverity: finalPotential && finalPotential !== "N/A" ? Number(finalPotential) : undefined,
         isHipo: Number(finalPotential) >= 4 || Number(finalActual) >= 4,
@@ -1040,6 +1054,76 @@ function IMCreate() {
                   />
                   {errors.categories && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px" }}>{errors.categories}</span>}
                 </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginTop: "16px" }}>
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">Safety Category <span style={{ color: "#DC2626" }}>*</span></label>
+                    <select
+                      className="mod-form-select"
+                      style={errors.safetyCategory ? { borderColor: "#DC2626" } : undefined}
+                      value={form.safetyCategory}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setForm(prev => ({
+                          ...prev,
+                          safetyCategory: val,
+                          subcategory: val === "Other" ? "Please Fill" : "",
+                          customSubcategory: "",
+                        }));
+                        setErrors(prev => ({ ...prev, safetyCategory: null, subcategory: null, customSubcategory: null }));
+                      }}
+                    >
+                      <option value="">-- Select category --</option>
+                      {SAFETY_CATEGORIES.map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    {errors.safetyCategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{errors.safetyCategory}</span>}
+                  </div>
+
+                  <div className="mod-form-group">
+                    <label className="mod-form-label">Subcategory <span style={{ color: "#DC2626" }}>*</span></label>
+                    <select
+                      className="mod-form-select"
+                      style={errors.subcategory ? { borderColor: "#DC2626" } : undefined}
+                      value={form.subcategory}
+                      disabled={!form.safetyCategory}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setForm(prev => ({
+                          ...prev,
+                          subcategory: val,
+                          customSubcategory: val === "Please Fill" ? prev.customSubcategory : "",
+                        }));
+                        setErrors(prev => ({ ...prev, subcategory: null, customSubcategory: null }));
+                      }}
+                    >
+                      <option value="">-- Select subcategory --</option>
+                      {getSafetySubcategories(form.safetyCategory).map(s => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                    {errors.subcategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{errors.subcategory}</span>}
+                  </div>
+                </div>
+
+                {(form.safetyCategory === "Other" || form.subcategory === "Please Fill") && (
+                  <div className="mod-form-group" style={{ marginTop: "12px" }}>
+                    <label className="mod-form-label">Specify Other Detail <span style={{ color: "#DC2626" }}>*</span></label>
+                    <input
+                      type="text"
+                      className="mod-form-input"
+                      style={errors.customSubcategory ? { borderColor: "#DC2626" } : undefined}
+                      placeholder="Enter custom safety category detail..."
+                      value={form.customSubcategory}
+                      onChange={(e) => {
+                        setForm(prev => ({ ...prev, customSubcategory: e.target.value }));
+                        if (errors.customSubcategory) setErrors(prev => ({ ...prev, customSubcategory: null }));
+                      }}
+                    />
+                    {errors.customSubcategory && <span style={{ fontSize: "0.75rem", color: "#DC2626", marginTop: "4px", display: "block" }}>{errors.customSubcategory}</span>}
+                  </div>
+                )}
 
                 {(() => {
                   const currentCat = form.categories[0] || "";

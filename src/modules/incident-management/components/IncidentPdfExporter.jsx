@@ -831,6 +831,14 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Title:</td>
                         <td colSpan="3" style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{incident.title || hu.title || "—"}</td>
                       </tr>
+                      {(inv.safetyCategory || inv.subcategory || ir.safetyCategory || hu.safetyCategory || incident.safetyCategory) && (
+                        <tr>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Safety Category:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{inv.safetyCategory || ir.safetyCategory || hu.safetyCategory || incident.safetyCategory || "—"}</td>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Subcategory:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{(inv.safetyCategory ? inv.subcategory : (inv.subcategory || (ir.safetyCategory ? ir.subcategory : (hu.subcategory || incident.subcategory)))) || "—"}</td>
+                        </tr>
+                      )}
                       <tr>
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Date of Incident / Occurrence (YYYY-MM-DD):</td>
                         <td style={{ padding: 6, border: "1px solid #cbd5e1" }}>{incident.date || hu.date || incident.createdTime?.split('T')[0] || "—"}</td>
@@ -898,6 +906,14 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                         <td style={{ padding: 6, border: "1px solid #cbd5e1" }}><Checkbox checked={isHeadsUpCategory("Environmental")} label="Environmental Incident" /></td>
                         <td style={{ padding: 6, border: "1px solid #cbd5e1" }}><Checkbox checked={isHeadsUpCategory("Property Damage")} label="Property Damage" /></td>
                       </tr>
+                      {(hu.safetyCategory || hu.subcategory || incident.safetyCategory || incident.subcategory) && (
+                        <tr>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Safety Category:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{hu.safetyCategory || incident.safetyCategory || "—"}</td>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Subcategory:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{hu.subcategory || incident.subcategory || "—"}</td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
 
@@ -1034,6 +1050,14 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Title:</td>
                         <td colSpan="3" style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{incident.title || hu.title || "—"}</td>
                       </tr>
+                      {(inv.safetyCategory || inv.subcategory || ir.safetyCategory || hu.safetyCategory || incident.safetyCategory) && (
+                        <tr>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Safety Category:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{inv.safetyCategory || ir.safetyCategory || hu.safetyCategory || incident.safetyCategory || "—"}</td>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Subcategory:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{(inv.safetyCategory ? inv.subcategory : (inv.subcategory || (ir.safetyCategory ? ir.subcategory : (hu.subcategory || incident.subcategory)))) || "—"}</td>
+                        </tr>
+                      )}
                       <tr>
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Date of Incident / Occurrence (YYYY-MM-DD):</td>
                         <td style={{ padding: 6, border: "1px solid #cbd5e1" }}>{incident.date || hu.date || incident.createdTime?.split('T')[0] || "—"}</td>
@@ -1114,6 +1138,14 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                               </span>
                             ))}
                           </td>
+                        </tr>
+                      )}
+                      {(ir.safetyCategory || ir.subcategory || hu.safetyCategory || incident.safetyCategory) && (
+                        <tr>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Safety Category:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{ir.safetyCategory || hu.safetyCategory || incident.safetyCategory || "—"}</td>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Subcategory:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{(ir.safetyCategory ? ir.subcategory : (ir.subcategory || hu.subcategory || incident.subcategory)) || "—"}</td>
                         </tr>
                       )}
                     </tbody>
@@ -1344,6 +1376,14 @@ export function IncidentPdfExporter({ incident, onClose, targetForm = "all" }) {
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Title:</td>
                         <td colSpan="3" style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{incident.title || hu.title || "—"}</td>
                       </tr>
+                      {(inv.safetyCategory || inv.subcategory || ir.safetyCategory || hu.safetyCategory || incident.safetyCategory) && (
+                        <tr>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Safety Category:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{inv.safetyCategory || ir.safetyCategory || hu.safetyCategory || incident.safetyCategory || "—"}</td>
+                          <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Subcategory:</td>
+                          <td style={{ padding: 6, border: "1px solid #cbd5e1", fontWeight: 600 }}>{(inv.safetyCategory ? inv.subcategory : (inv.subcategory || (ir.safetyCategory ? ir.subcategory : (hu.subcategory || incident.subcategory)))) || "—"}</td>
+                        </tr>
+                      )}
                       <tr>
                         <td style={{ background: "#0f172a", color: "#fff", fontWeight: 700, padding: 6, border: "1px solid #0f172a" }}>Date of Incident:</td>
                         <td style={{ padding: 6, border: "1px solid #cbd5e1" }}>{incident.date || hu.date || incident.createdTime?.split('T')[0] || "—"}</td>

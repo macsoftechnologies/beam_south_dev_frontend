@@ -1576,8 +1576,10 @@ const getInitialSearchFilters = () => {
           mechanicalWorks: [],
           fromDate: "",
           toDate: "",
-          startTime: "",
-          endTime: "",
+          startTimeFrom: "",
+          startTimeTo: "",
+          endTimeFrom: "",
+          endTimeTo: "",
           nightShift: "",
           newDate: "",
           newEndTime: "",
@@ -1613,8 +1615,10 @@ const getInitialSearchFilters = () => {
     mechanicalWorks: [],
     fromDate: "",
     toDate: "",
-    startTime: "",
-    endTime: "",
+    startTimeFrom: "",
+    startTimeTo: "",
+    endTimeFrom: "",
+    endTimeTo: "",
     nightShift: "",
     newDate: "",
     newEndTime: "",
@@ -1690,8 +1694,7 @@ const getInitialPage = () => {
   const [bulkDropdownOpen, setBulkDropdownOpen] = useState(false);
   const bulkDropdownRef = useRef(null);
   const [bulkNote, setBulkNote] = useState("");
-  const [showStartPicker, setShowStartPicker] = useState(false);
-  const [showEndPicker, setShowEndPicker] = useState(false);
+  const [activeTimePicker, setActiveTimePicker] = useState(null); // "startFrom" | "startTo" | "endFrom" | "endTo" | null
   const [showSearchNewEndPicker, setShowSearchNewEndPicker] = useState(false);
   const [showBulkStartPicker, setShowBulkStartPicker] = useState(false);
   const [showBulkEndPicker, setShowBulkEndPicker] = useState(false);
@@ -2069,12 +2072,14 @@ const getInitialPage = () => {
         showError("To Date cannot be earlier than From Date.");
         return;
       }
-      if (searchFilters.fromDate === searchFilters.toDate && searchFilters.startTime && searchFilters.endTime) {
-        if (searchFilters.endTime < searchFilters.startTime) {
-          showError("End Time cannot be earlier than Start Time for the same day.");
-          return;
-        }
-      }
+    }
+    if (searchFilters.startTimeFrom && searchFilters.startTimeTo && searchFilters.startTimeTo < searchFilters.startTimeFrom) {
+      showError("Start Time To cannot be earlier than Start Time From.");
+      return;
+    }
+    if (searchFilters.endTimeFrom && searchFilters.endTimeTo && searchFilters.endTimeTo < searchFilters.endTimeFrom) {
+      showError("End Time To cannot be earlier than End Time From.");
+      return;
     }
 
     setIsLoading(true);
@@ -2107,8 +2112,10 @@ const getInitialPage = () => {
         new_end_time: searchFilters.newEndTime ? (searchFilters.newEndTime.length === 5 ? `${searchFilters.newEndTime}:00` : searchFilters.newEndTime) : "",
         fromDate: searchFilters.fromDate || "",
         toDate: searchFilters.toDate || "",
-        Start_Time: searchFilters.startTime ? `${searchFilters.startTime}:00` : "",
-        End_Time: searchFilters.endTime ? `${searchFilters.endTime}:00` : "",
+        Start_Time_From: searchFilters.startTimeFrom ? `${searchFilters.startTimeFrom}:00` : "",
+        Start_Time_To: searchFilters.startTimeTo ? `${searchFilters.startTimeTo}:00` : "",
+        End_Time_From: searchFilters.endTimeFrom ? `${searchFilters.endTimeFrom}:00` : "",
+        End_Time_To: searchFilters.endTimeTo ? `${searchFilters.endTimeTo}:00` : "",
         Type_Of_Activity_Id: searchFilters.typeOfActivityId || null,
         Site_Id: 5,
         Page: page,
@@ -2205,8 +2212,10 @@ const getInitialPage = () => {
       mechanicalWorks: [],
       fromDate: "",
       toDate: "",
-      startTime: "",
-      endTime: "",
+      startTimeFrom: "",
+      startTimeTo: "",
+      endTimeFrom: "",
+      endTimeTo: "",
       nightShift: "",
       newDate: "",
       newEndTime: "",
@@ -3903,26 +3912,31 @@ const getInitialPage = () => {
                 />
               </div>
 
-              {/* Row 6: Start Time | End Time | Night Shift */}
-              <div className="df-field--full time-nightshift-grid">
-                <div className="df-field">
-                  <label className="df-label">Start Time</label>
+              {/* Row 6: Start Time Range | End Time Range | Night Shift */}
+              {[
+                { key: "startTimeFrom", label: "Start Time From", pickerKey: "startFrom" },
+                { key: "startTimeTo", label: "Start Time To", pickerKey: "startTo" },
+                { key: "endTimeFrom", label: "End Time From", pickerKey: "endFrom" },
+                { key: "endTimeTo", label: "End Time To", pickerKey: "endTo" },
+              ].map(({ key, label, pickerKey }) => (
+                <div className="df-field" key={key}>
+                  <label className="df-label">{label}</label>
                   <div style={{ position: "relative", width: "100%" }}>
                     <input
                       type="text"
                       placeholder="00:00"
                       readOnly
                       className="df-input"
-                      value={searchFilters.startTime}
-                      onClick={() => setShowStartPicker(true)}
-                      style={{ cursor: 'pointer', paddingRight: searchFilters.startTime ? "30px" : "12px" }}
+                      value={searchFilters[key] || ""}
+                      onClick={() => setActiveTimePicker(pickerKey)}
+                      style={{ cursor: 'pointer', paddingRight: searchFilters[key] ? "30px" : "12px" }}
                     />
-                    {searchFilters.startTime && (
+                    {searchFilters[key] && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSearchFilters(prev => ({ ...prev, startTime: "" }));
+                          setSearchFilters(prev => ({ ...prev, [key]: "" }));
                         }}
                         style={{
                           position: "absolute",
@@ -3941,91 +3955,41 @@ const getInitialPage = () => {
                       </button>
                     )}
                   </div>
-                  {showStartPicker && (
-                    <div className="timekeeper-modal-overlay" onClick={() => setShowStartPicker(false)}>
+                  {activeTimePicker === pickerKey && (
+                    <div className="timekeeper-modal-overlay" onClick={() => setActiveTimePicker(null)}>
                       <AnalogTimePicker
-                        initialTime={searchFilters.startTime || "12:00"}
+                        initialTime={searchFilters[key] || "12:00"}
                         onSave={(newTime) => {
-                          setSearchFilters(prev => ({ ...prev, startTime: newTime }));
-                          setShowStartPicker(false);
+                          setSearchFilters(prev => ({ ...prev, [key]: newTime }));
+                          setActiveTimePicker(null);
                         }}
-                        onCancel={() => setShowStartPicker(false)}
+                        onCancel={() => setActiveTimePicker(null)}
                       />
                     </div>
                   )}
                 </div>
+              ))}
 
-                <div className="df-field">
-                  <label className="df-label">End Time</label>
-                  <div style={{ position: "relative", width: "100%" }}>
-                    <input
-                      type="text"
-                      placeholder="00:00"
-                      readOnly
-                      className="df-input"
-                      value={searchFilters.endTime}
-                      onClick={() => setShowEndPicker(true)}
-                      style={{ cursor: 'pointer', paddingRight: searchFilters.endTime ? "30px" : "12px" }}
-                    />
-                    {searchFilters.endTime && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSearchFilters(prev => ({ ...prev, endTime: "" }));
-                        }}
-                        style={{
-                          position: "absolute",
-                          right: "10px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          background: "none",
-                          border: "none",
-                          color: "var(--text-muted, #9ca3af)",
-                          cursor: "pointer",
-                          fontSize: "14px",
-                          padding: "4px"
-                        }}
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                  {showEndPicker && (
-                    <div className="timekeeper-modal-overlay" onClick={() => setShowEndPicker(false)}>
-                      <AnalogTimePicker
-                        initialTime={searchFilters.endTime || "12:00"}
-                        onSave={(newTime) => {
-                          setSearchFilters(prev => ({ ...prev, endTime: newTime }));
-                          setShowEndPicker(false);
-                        }}
-                        onCancel={() => setShowEndPicker(false)}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="df-field" style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", height: "100%" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", height: "46px", paddingLeft: "12px", border: "1.5px solid var(--border-color, #374151)", borderRadius: "12px", backgroundColor: "var(--bg-card, #111827)" }}>
-                    <input
-                      type="checkbox"
-                      id="listRequestNightShiftCheckbox"
-                      checked={Boolean(searchFilters.nightShift === "1" || searchFilters.nightShift === 1 || searchFilters.nightShift === true)}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setSearchFilters(prev => ({
-                          ...prev,
-                          nightShift: checked ? "1" : "",
-                          newDate: checked ? prev.newDate : "",
-                          newEndTime: checked ? prev.newEndTime : ""
-                        }));
-                      }}
-                      style={{ width: "16px", height: "16px", cursor: "pointer", accentColor: "var(--accent, #00e5a0)" }}
-                    />
-                    <label htmlFor="listRequestNightShiftCheckbox" className="df-label" style={{ margin: 0, cursor: "pointer", textTransform: "none", fontSize: "14px", fontWeight: "normal", color: "var(--text-main, #f9fafb)" }}>
-                      Working after midnight? Yes
-                    </label>
-                  </div>
+              <div className="df-field df-field--full" style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", height: "46px", paddingLeft: "12px", border: "1.5px solid var(--border-color, #374151)", borderRadius: "12px", backgroundColor: "var(--bg-card, #111827)" }}>
+                  <input
+                    type="checkbox"
+                    id="listRequestNightShiftCheckbox"
+                    checked={Boolean(searchFilters.nightShift === "1" || searchFilters.nightShift === 1 || searchFilters.nightShift === true)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSearchFilters(prev => ({
+                        ...prev,
+                        nightShift: checked ? "1" : "",
+                        newDate: checked ? prev.newDate : "",
+                        newEndTime: checked ? prev.newEndTime : ""
+                      }));
+                    }}
+                    style={{ width: "16px", height: "16px", cursor: "pointer", accentColor: "var(--accent, #00e5a0)" }}
+                  />
+                  <label htmlFor="listRequestNightShiftCheckbox" className="df-label" style={{ margin: 0, cursor: "pointer", textTransform: "none", fontSize: "14px", fontWeight: "normal", color: "var(--text-main, #f9fafb)" }}>
+                    Working after midnight? Yes
+                  </label>
                 </div>
               </div>
 

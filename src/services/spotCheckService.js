@@ -16,6 +16,14 @@ export const spotCheckService = {
   },
 
   /**
+   * Get Department users for Spot Checks module (for Inspector filter dropdown)
+   */
+  async getSpotCheckInspectors() {
+    const response = await api.get("spot-checks/inspectors");
+    return response.data;
+  },
+
+  /**
    * Get single spot check details by ID
    * @param {string|number} id
    */

@@ -92,7 +92,7 @@ export default function SCList() {
   const [spotChecks, setSpotChecks] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
+  const [limit, setLimit] = useState(50);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
 
@@ -128,14 +128,16 @@ export default function SCList() {
   // Dropdown option lists
   const [buildingsList, setBuildingsList] = useState([]);
   const [contractorsList, setContractorsList] = useState([]);
+  const [inspectorsList, setInspectorsList] = useState([]);
 
   // Load dropdown data once on mount
   useEffect(() => {
     const loadDropdowns = async () => {
       try {
-        const [bRes, cRes] = await Promise.all([
+        const [bRes, cRes, iRes] = await Promise.all([
           getBuildings(1, 1000),
-          getContractors(1, 1000).catch(() => ({ data: [] }))
+          getContractors(1, 1000).catch(() => ({ data: [] })),
+          spotCheckService.getSpotCheckInspectors().catch(() => [])
         ]);
         const rawB = bRes?.data?.rows || bRes?.data || bRes || [];
         setBuildingsList(Array.isArray(rawB) ? rawB : []);
@@ -144,6 +146,8 @@ export default function SCList() {
         const hasNne = cList.some(c => String(c.subContractorName || c.company_name || c.name || '').toUpperCase().includes('NNE'));
         if (!hasNne) cList.push({ id: 'NNE', subContractorName: 'NNE', name: 'NNE' });
         setContractorsList(cList);
+        const rawI = Array.isArray(iRes) ? iRes : (iRes?.data || []);
+        setInspectorsList(Array.isArray(rawI) ? rawI : []);
       } catch (err) {
         console.error('Failed to load filter dropdowns', err);
       }
@@ -214,11 +218,19 @@ export default function SCList() {
         activeCompliance = filter.compliance.trim();
       }
 
+      let activeInspector = undefined;
+      if (Array.isArray(filter.inspector) && filter.inspector.length > 0) {
+        activeInspector = filter.inspector.join(",");
+      } else if (typeof filter.inspector === 'string' && filter.inspector.trim()) {
+        activeInspector = filter.inspector.trim();
+      }
+
       const data = await spotCheckService.getSpotChecks({
         page,
         limit,
         q: filter.q || undefined,
         compliance: activeCompliance,
+        inspector: activeInspector,
         contractor: activeContractor,
         contractorId: isContractor ? (contractorId || undefined) : undefined,
         userRole: isContractor ? "CONTRACTOR" : (isDepartment ? "DEPARTMENT" : undefined),
@@ -321,13 +333,20 @@ export default function SCList() {
   }, [spotChecks]);
 
   const uniqueInspectors = useMemo(() => {
+    if (Array.isArray(inspectorsList) && inspectorsList.length > 0) {
+      return inspectorsList.map(i =>
+        typeof i === "string"
+          ? { label: i, value: i }
+          : { label: i.label || i.value || i.name, value: i.value || i.label || i.name }
+      ).filter(i => i.label && i.value);
+    }
     const set = new Set();
     spotChecks.forEach(s => {
       const name = s.inspectorName || s.createdByUserName;
       if (name) set.add(name);
     });
     return Array.from(set).map(i => ({ label: i, value: i }));
-  }, [spotChecks]);
+  }, [inspectorsList, spotChecks]);
 
   const buildingOptions = useMemo(() => {
     return buildingsList.map(b => ({
@@ -544,7 +563,14 @@ export default function SCList() {
                     />
                   )}
                 </th>
-                <th></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={uniqueInspectors}
+                    selected={Array.isArray(filter.inspector) ? filter.inspector : (filter.inspector ? [filter.inspector] : [])}
+                    onChange={vals => { setFilter(prev => ({ ...prev, inspector: vals })); setPage(1); }}
+                    placeholder="All"
+                  />
+                </th>
                 <th></th>
                 <th style={{ minWidth: 140, width: 140, position: "sticky", right: 120, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>
                   <TableMultiSelectFilter
@@ -556,7 +582,7 @@ export default function SCList() {
                   />
                 </th>
                 <th style={{ minWidth: 120, width: 120, textAlign: "center", position: "sticky", right: 0, zIndex: 21, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)" }}>
-                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.location) && filter.location.length > 0)) && (
+                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.location) && filter.location.length > 0) || (Array.isArray(filter.inspector) && filter.inspector.length > 0)) && (
                     <button
                       type="button"
                       className="mod-btn-outline"
@@ -835,8 +861,9 @@ export default function SCList() {
                 }}
               >
                 <option value={10}>10 per page</option>
-                <option value={20}>20 per page</option>
+                <option value={25}>25 per page</option>
                 <option value={50}>50 per page</option>
+                <option value={100}>100 per page</option>
               </select>
 
               <button

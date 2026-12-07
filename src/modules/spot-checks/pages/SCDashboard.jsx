@@ -338,6 +338,7 @@ export default function SCDashboard() {
   const [allSpotChecks, setAllSpotChecks] = useState([]);
   const [buildingsList, setBuildingsList] = useState([]);
   const [contractorsList, setContractorsList] = useState([]);
+  const [inspectorsList, setInspectorsList] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
@@ -462,10 +463,11 @@ export default function SCDashboard() {
         } else if (isDepartment) {
           scParams.userRole = "DEPARTMENT";
         }
-        const [allChecksRes, cListRes, bListRes] = await Promise.all([
+        const [allChecksRes, cListRes, bListRes, iListRes] = await Promise.all([
           spotCheckService.getSpotChecks(scParams).catch(() => ({ spotChecks: [] })),
           getContractors(1, 1000).catch(() => ({ data: [] })),
           getBuildings(1, 1000).catch(() => ({ data: [] })),
+          spotCheckService.getSpotCheckInspectors().catch(() => []),
         ]);
 
         const rawC = cListRes?.data?.rows || cListRes?.data || cListRes?.subContractors || cListRes || [];
@@ -473,6 +475,9 @@ export default function SCDashboard() {
 
         const rawB = bListRes?.data?.rows || bListRes?.data || bListRes?.buildings || bListRes || [];
         setBuildingsList(Array.isArray(rawB) ? rawB : []);
+
+        const rawI = Array.isArray(iListRes) ? iListRes : (iListRes?.data || []);
+        setInspectorsList(Array.isArray(rawI) ? rawI : []);
 
         const checks = allChecksRes?.spotChecks || [];
         setAllSpotChecks(Array.isArray(checks) ? checks : []);
@@ -661,13 +666,20 @@ export default function SCDashboard() {
   }, [filteredSpotChecks]);
 
   const uniqueInspectorsDash = useMemo(() => {
+    if (Array.isArray(inspectorsList) && inspectorsList.length > 0) {
+      return inspectorsList.map(i =>
+        typeof i === "string"
+          ? { label: i, value: i }
+          : { label: i.label || i.value || i.name, value: i.value || i.label || i.name }
+      ).filter(i => i.label && i.value);
+    }
     const set = new Set();
     filteredSpotChecks.forEach(s => {
       const name = s.inspectorName || s.createdByUserName;
       if (name) set.add(name);
     });
     return Array.from(set).map(i => ({ label: i, value: i }));
-  }, [filteredSpotChecks]);
+  }, [inspectorsList, filteredSpotChecks]);
 
   const handleDownloadPdf = async () => {
     try {
@@ -1015,7 +1027,14 @@ export default function SCDashboard() {
                     placeholder="All"
                   />
                 </th>
-                <th></th>
+                <th>
+                  <TableMultiSelectFilter
+                    options={uniqueInspectorsDash}
+                    selected={Array.isArray(filter.inspector) ? filter.inspector : (filter.inspector ? [filter.inspector] : [])}
+                    onChange={vals => setFilter(prev => ({ ...prev, inspector: vals }))}
+                    placeholder="All"
+                  />
+                </th>
                 <th>
                   <TableMultiSelectFilter
                     options={[
@@ -1028,13 +1047,13 @@ export default function SCDashboard() {
                   />
                 </th>
                 <th style={{ textAlign: "center" }}>
-                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0)) && (
+                  {(filter.q || (Array.isArray(filter.compliance) && filter.compliance.length > 0) || (Array.isArray(filter.building) && filter.building.length > 0) || (Array.isArray(filter.company) && filter.company.length > 0) || (Array.isArray(filter.inspector) && filter.inspector.length > 0)) && (
                     <button
                       type="button"
                       className="mod-btn-outline"
                       style={{ padding: "2px 8px", fontSize: "11px", height: "24px" }}
                       title="Clear filters"
-                      onClick={() => setFilter(prev => ({ ...prev, q: '', compliance: [], building: [], company: [] }))}
+                      onClick={() => setFilter(prev => ({ ...prev, q: '', compliance: [], building: [], company: [], inspector: [] }))}
                     >
                       Reset
                     </button>

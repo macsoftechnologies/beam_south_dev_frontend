@@ -10,6 +10,8 @@ import { safetyInspectionService } from "../../../services/safetyInspectionServi
 import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
 import { validateUploadFiles, extractApiErrorMessage } from "../../../utils/fileUploadValidation";
+import { enqueueOfflineSubmission, fileToSerializedAttachment } from "../../../utils/offlineLocalDb";
+import { isAppOnline, isOfflineNetworkError } from "../../../utils/offlineSyncManager";
 import "./SICreate.css";
 
 // The 20 standard safety inspection items
@@ -157,9 +159,9 @@ export default function SICreate() {
     const loadSelectors = async () => {
       try {
         const [buildingsRes, floorsRes, roomsRes, empRes] = await Promise.all([
-          getBuildings(1, 1000),
-          getFloors(1, 1000),
-          getRooms(1, 20000),
+          getBuildings(1, 1000).catch(() => null),
+          getFloors(1, 1000).catch(() => null),
+          getRooms(1, 20000).catch(() => null),
           getEmployees(1, 1000).catch(() => ({ data: [] }))
         ]);
         setBuildingsList(buildingsRes?.data ?? []);
@@ -350,16 +352,32 @@ export default function SICreate() {
       return;
     }
 
-    const localFiles = files.map(file => ({
-      file,
-      previewUrl: URL.createObjectURL(file),
-      serverUrl: null
-    }));
+    const localFiles = await Promise.all(
+      files.map(async (file) => {
+        const serialized = await fileToSerializedAttachment(file).catch(() => null);
+        return {
+          file,
+          previewUrl: serialized?.dataUrl || URL.createObjectURL(file),
+          serverUrl: null,
+          ...(serialized || {}),
+        };
+      })
+    );
 
     setItemPhotos(prev => ({
       ...prev,
       [activeUploadIdx]: [...(prev[activeUploadIdx] || []), ...localFiles]
     }));
+
+    if (!isAppOnline()) {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    if (!isAppOnline()) {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
 
     try {
       const res = await safetyInspectionService.uploadPhotos(files);
@@ -377,6 +395,11 @@ export default function SICreate() {
         });
       }
     } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        // Keep serialized local files inside state so they sync when network reconnects
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
+      }
       console.error("Failed to upload photos", err);
       showError(extractApiErrorMessage(err, "Failed to upload attachment photo"));
       setItemPhotos(prev => {
@@ -450,6 +473,7 @@ export default function SICreate() {
       text: `${obsNum}: ${subcatText}`,
       observationId: createdObs?.id,
       observationNumber: obsNum,
+      ...(createdObs?.clientOfflineId ? { clientOfflineId: createdObs.clientOfflineId } : {}),
       observationType: isPositive ? 'POSITIVE' : (createdObs?.observationType || 'NEEDS_ATTENTION'),
       isGoodPractice: isPositive
     };
@@ -467,7 +491,7 @@ export default function SICreate() {
     setActiveComments(prev => ({ ...prev, [idx]: !prev[idx] }));
   };
 
-  const handleSave = async () => {
+  const handleSave = async (saveAsDraft = false) => {
     if (!building) {
       alert("Please select a Location/Building.");
       return;
@@ -499,24 +523,28 @@ export default function SICreate() {
         const validSOs = issuesForIdx.filter(iss => iss && (iss.observationId || iss.observationNumber || iss.id));
         totalAttachedSOs += validSOs.length;
 
+        const rowPhotos = itemPhotos[idx] || [];
+        const offlinePhotoFiles = rowPhotos
+          .filter(p => !p.serverUrl && p.__offlineFile && p.dataUrl)
+          .map(({ __offlineFile, name, type, size, dataUrl }) => ({ __offlineFile, name, type, size, dataUrl }));
+
         return {
           itemIndex: idx + 1,
           categoryName: effectiveName,
           status: selections[idx] || 'na',
           comment: comments[idx] || '',
           commentAuthor: currentUser?.name || currentUser?.username || 'Safety Inspector',
-          photos: (itemPhotos[idx] || []).map(p => p.serverUrl || p.previewUrl).filter(Boolean),
+          photos: rowPhotos.map(p => p.serverUrl || p.previewUrl).filter(Boolean),
+          ...(offlinePhotoFiles.length > 0 ? { offlinePhotoFiles } : {}),
           issues: issuesForIdx,
           isGoodPractice: hasGoodPractice
         };
       });
 
-      // Requirement:
-      // If there is no SO attached to the inspection then status needs to be CLOSED.
-      // If there is SO attached then keep status as IN_PROGRESS.
       const hasSO = totalAttachedSOs > 0;
-      const targetStatus = hasSO ? 'IN_PROGRESS' : 'CLOSED';
-      const targetIsCompleted = !hasSO;
+      const keepDraft = Boolean(saveAsDraft || (isEditMode && originalStatus === 'DRAFT'));
+      const targetStatus = keepDraft ? 'DRAFT' : (hasSO ? 'IN_PROGRESS' : 'CLOSED');
+      const targetIsCompleted = keepDraft ? false : !hasSO;
 
       let finalParticipants = [...participants];
       if (manualParticipantInput && manualParticipantInput.trim()) {
@@ -543,6 +571,7 @@ export default function SICreate() {
         participantsInvolved: finalParticipants,
         status: targetStatus,
         isCompleted: targetIsCompleted,
+        ...(saveAsDraft ? { saveAsDraft: true } : {}),
         createdByUserId: currentUser?.id,
         createdByUserName: currentUser?.name || currentUser?.username || 'Safety Inspector',
         createdByRole: siCtx.isAdmin ? 'ADMIN' : (siCtx.isObserver ? 'OBSERVER' : 'DEPARTMENT'),
@@ -550,24 +579,53 @@ export default function SICreate() {
         locationMapImage: locationMapImage || undefined
       };
 
+      const rawUid = currentUser?.id ?? currentUser?.userId;
+      const resolvedUid = (rawUid !== undefined && rawUid !== null && rawUid !== "" && !isNaN(Number(rawUid))) ? Number(rawUid) : undefined;
+      const queueOffline = async () => {
+        await enqueueOfflineSubmission({
+          module: "inspections",
+          title: `Inspection — ${bName || specificLocation || inspectionDate}`,
+          ownerUserId: resolvedUid !== undefined ? resolvedUid : null,
+          ownerUserName: payload.createdByUserName,
+          ownerRole: payload.createdByRole,
+          payload,
+        });
+        showSuccess("Saved offline in LocalDB (IndexedDB). It will sync as a private Draft when reconnected.");
+        navigate("/safety-inspection/list");
+      };
+
       if (isEditMode) {
         const wasClosed = originalStatus === 'CLOSED';
-        payload.actionType = targetStatus === 'CLOSED'
-          ? 'CLOSED'
-          : (wasClosed ? 'REOPENED' : 'UPDATED');
-        payload.remarks = targetStatus === 'CLOSED'
-          ? 'Inspection marked as closed'
-          : (wasClosed ? 'Inspection reopened and updated via edit form' : 'Inspection updated via edit form');
+        payload.actionType = targetStatus === 'DRAFT'
+          ? 'UPDATED'
+          : (targetStatus === 'CLOSED'
+            ? 'CLOSED'
+            : (wasClosed ? 'REOPENED' : 'UPDATED'));
+        payload.remarks = targetStatus === 'DRAFT'
+          ? 'Inspection draft updated'
+          : (targetStatus === 'CLOSED'
+            ? 'Inspection marked as closed'
+            : (wasClosed ? 'Inspection reopened and updated via edit form' : 'Inspection updated via edit form'));
         payload.modifiedByUserId = currentUser?.id;
         payload.modifiedByUserName = currentUser?.name || currentUser?.username || 'Safety Inspector';
         payload.modifiedByUserRole = siCtx.isAdmin ? 'ADMIN' : (siCtx.isObserver ? 'OBSERVER' : 'DEPARTMENT');
         await safetyInspectionService.updateInspection(id, payload);
         showSuccess("Safety inspection updated successfully.");
         navigate(`/safety-inspection/${id}`);
+      } else if (!isAppOnline()) {
+        await queueOffline();
       } else {
-        await safetyInspectionService.createInspection(payload);
-        showSuccess("Safety inspection created successfully.");
-        navigate("/safety-inspection/list");
+        try {
+          await safetyInspectionService.createInspection(payload);
+          showSuccess(saveAsDraft ? "Safety inspection saved as Draft." : "Safety inspection created successfully.");
+          navigate("/safety-inspection/list");
+        } catch (apiErr) {
+          if (isOfflineNetworkError(apiErr)) {
+            await queueOffline();
+            return;
+          }
+          throw apiErr;
+        }
       }
     } catch (err) {
       console.error("Failed to save safety inspection:", err);
@@ -1289,7 +1347,18 @@ export default function SICreate() {
 
           <div className="si-footer-right">
             <button className="si-btn-cancel" disabled={isSubmitting} onClick={() => navigate(isEditMode ? `/safety-inspection/${id}` : "/safety-inspection/list")}>Cancel</button>
-            <button className="si-btn-save" disabled={isSubmitting} onClick={handleSave}>
+            {!isEditMode && (
+              <button
+                type="button"
+                className="si-btn-cancel"
+                disabled={isSubmitting}
+                onClick={() => handleSave(true)}
+                style={{ borderColor: "#d97706", color: "#b45309" }}
+              >
+                Save as Draft
+              </button>
+            )}
+            <button className="si-btn-save" disabled={isSubmitting} onClick={() => handleSave(false)}>
               {isSubmitting ? "Saving..." : isEditMode ? "Update Inspection" : "Save"}
             </button>
           </div>

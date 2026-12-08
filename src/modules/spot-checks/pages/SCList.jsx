@@ -252,6 +252,12 @@ export default function SCList() {
     fetchSpotChecks();
   }, [fetchSpotChecks]);
 
+  useEffect(() => {
+    const onSynced = () => fetchSpotChecks();
+    window.addEventListener("beam-offline-sync-complete", onSynced);
+    return () => window.removeEventListener("beam-offline-sync-complete", onSynced);
+  }, [fetchSpotChecks]);
+
   const handleDelete = async (e, id) => {
     e.stopPropagation();
     if (!isAdmin) {
@@ -637,6 +643,9 @@ export default function SCList() {
                             display: 'inline-block'
                           }}></span>
                           <span style={{ color: '#0ea5e9', fontWeight: 600, whiteSpace: 'nowrap' }}>{displayId}</span>
+                          {r.status === 'DRAFT' && (
+                            <span style={{ marginLeft: 6, fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', background: 'rgba(217, 119, 6, 0.14)', color: '#b45309', border: '1px solid rgba(217, 119, 6, 0.35)' }}>DRAFT</span>
+                          )}
                         </div>
                       </td>
                       <td><b>{r.activityName || "HSE Inspection"}</b></td>

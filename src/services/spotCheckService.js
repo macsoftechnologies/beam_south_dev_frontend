@@ -52,6 +52,15 @@ export const spotCheckService = {
   },
 
   /**
+   * Publish a DRAFT Spot Check to its original COMPLETED status
+   * @param {string|number} id
+   */
+  async publishDraft(id) {
+    const response = await api.post(`spot-checks/${id}/publish`);
+    return response.data;
+  },
+
+  /**
    * Delete a spot check
    * @param {string|number} id
    */

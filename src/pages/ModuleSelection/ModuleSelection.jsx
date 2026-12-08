@@ -8,6 +8,7 @@ import {
   USER_TYPE_LABELS,
 } from "../../utils/modulePermissions";
 import { getPostLoginRedirect, clearPostLoginRedirect } from "../../config/basePath";
+import { warmOfflineLookups } from "../../utils/offlineLookupWarmup";
 import "./ModuleSelection.css";
 
 const modules = [
@@ -173,6 +174,10 @@ function ModuleSelection() {
     navigate(mod.path);
     window.scrollTo(0, 0);
   };
+
+  useEffect(() => {
+    warmOfflineLookups();
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {

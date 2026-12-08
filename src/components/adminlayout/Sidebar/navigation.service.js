@@ -368,6 +368,14 @@ export const imNavigationMenu = [
         state: "incident-management/list",
     },
     {
+        name: "New Incident",
+        type: "link",
+        tooltip: "Report New Incident",
+        icon: "ti-plus",
+        state: "incident-management/create",
+        allowedRoles: ["Admin", "SuperAdmin", "Department", "Department1", "Operator", "Site_HSE", "HSE", "Safety", "Contractor", "Subcontractor"],
+    },
+    {
         name: "Notification Groups",
         type: "link",
         tooltip: "Manage Notification Groups",
@@ -391,6 +399,14 @@ export const soNavigationMenu = [
         tooltip: "All Observations",
         icon: "ti-list",
         state: "safety-observations/list",
+    },
+    {
+        name: "New Observation",
+        type: "link",
+        tooltip: "Create New Observation",
+        icon: "ti-plus",
+        state: "safety-observations/create",
+        allowedRoles: ["Admin", "SuperAdmin", "Department", "Department1", "Operator", "Site_HSE", "HSE", "Safety", "Contractor", "Subcontractor"],
     },
 ];
 

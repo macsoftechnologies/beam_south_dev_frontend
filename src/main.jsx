@@ -142,4 +142,12 @@ function renderApp() {
 
   // Normal app rendering when no sso_token or SSO finished
   renderApp();
+
+  // Register Service Worker scoped to Vite base path for offline shell caching
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      const base = import.meta.env.BASE_URL || '/';
+      navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
+    });
+  }
 })();

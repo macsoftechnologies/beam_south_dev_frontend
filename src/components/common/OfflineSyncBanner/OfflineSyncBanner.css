@@ -1,0 +1,130 @@
+.beam-offline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  font-size: 12.5px;
+  font-weight: 500;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  flex-wrap: wrap;
+}
+
+.beam-offline-bar.offline {
+  background: #b45309;
+  color: #ffffff;
+}
+
+.beam-offline-bar.pending {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--text-main, #0f172a);
+}
+
+.beam-offline-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.beam-offline-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.beam-offline-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid currentColor;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+}
+
+.beam-offline-btn.primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.beam-offline-btn.quick-add {
+  background: rgba(15, 23, 42, 0.3);
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+}
+
+.beam-offline-btn.quick-add:hover {
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.beam-offline-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 10000100;
+}
+
+.beam-offline-modal {
+  width: 100%;
+  max-width: 600px;
+  max-height: 82vh;
+  background: var(--bg-card, #ffffff);
+  color: var(--text-main, #0f172a);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.25);
+}
+
+.beam-offline-modal-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.beam-offline-modal-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.beam-offline-queue-item {
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.beam-offline-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(59, 130, 246, 0.14);
+  color: #1d4ed8;
+  text-transform: uppercase;
+}
+
+.beam-offline-tag.err {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}

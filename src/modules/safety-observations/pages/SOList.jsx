@@ -409,6 +409,12 @@ function SOList() {
     fetchObservations();
   }, [currentPage, pageSize, filterStatus, filterType, filterCategory, filterContractor, filterLocation, searchTerm, isContractor, contractorId, myContractorName]);
 
+  useEffect(() => {
+    const onOfflineSynced = () => fetchObservations();
+    window.addEventListener("beam-offline-sync-complete", onOfflineSynced);
+    return () => window.removeEventListener("beam-offline-sync-complete", onOfflineSynced);
+  }, []);
+
   const displayedObservations = useMemo(() => {
     return observations.filter((o) => {
       if (filterType.length > 0) {
@@ -717,6 +723,7 @@ function SOList() {
                   <th style={{ minWidth: 110, width: 110, position: "sticky", right: 120, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>
                     <TableMultiSelectFilter
                       options={[
+                        { label: "Draft (Only Me)", value: "DRAFT" },
                         { label: "Open", value: "OPEN" },
                         { label: "Assigned", value: "ASSIGNED" },
                         { label: "Accepted", value: "ACCEPTED" },
@@ -846,7 +853,9 @@ function SOList() {
                     >
                       <span
                         className={`badge ${
-                          (o.status || "").toUpperCase() === "CLOSED"
+                          (o.status || "").toUpperCase() === "DRAFT"
+                            ? "badge-orange"
+                            : (o.status || "").toUpperCase() === "CLOSED"
                             ? "badge-green"
                             : (o.status || "").toUpperCase() === "REJECTED" || (o.status || "").toUpperCase() === "ESCALATED"
                             ? "badge-red"

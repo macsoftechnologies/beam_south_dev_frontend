@@ -10,6 +10,7 @@ import { usePublicView } from '../../../context/PublicViewContext';
 import { publicViewService } from '../../../services/publicViewService';
 import "./SIView.css";
 import { useViewLocationMap } from "../../../utils/locationMapFallback";
+import DraftPublishBanner from "../../../components/common/DraftPublishBanner/DraftPublishBanner";
 
 const STANDARD_CATEGORIES = [
   "1. Access / Exit",
@@ -439,6 +440,18 @@ export default function SIView() {
 
   return (
     <div className="siview-page">
+      <DraftPublishBanner
+        status={inspection?.status}
+        ownerUserId={inspection?.createdByUserId}
+        moduleLabel="Safety Inspection"
+        targetStatusLabel="IN_PROGRESS / CLOSED"
+        onEdit={!isPublicReadOnly ? () => navigate(`/safety-inspection/edit/${inspection?.id || id}`) : undefined}
+        onPublish={async () => {
+          const fresh = await safetyInspectionService.publishDraft(inspection?.id || id);
+          setInspection(fresh);
+        }}
+      />
+
       {/* Premium Hero Header Card */}
       <div className="siview-hero-card">
         <div className="siview-hero-content">
@@ -946,11 +959,15 @@ export default function SIView() {
                 const dotColor =
                   log.actionType === "CLOSED"
                     ? "#16a34a"
-                    : log.actionType === "REOPENED"
-                      ? "#0284c7"
-                      : log.actionType === "UPDATED"
-                        ? "#f59e0b"
-                        : "#2563eb"; // CREATED or default
+                    : log.actionType === "DRAFT_PUBLISHED"
+                      ? "#059669"
+                      : log.actionType === "REOPENED"
+                        ? "#0284c7"
+                        : (log.actionType === "OFFLINE_DRAFT_SYNCED" || log.actionType === "DRAFT_SAVED")
+                          ? "#d97706"
+                          : log.actionType === "UPDATED"
+                            ? "#f59e0b"
+                            : "#2563eb"; // CREATED or default
 
                 const isLast = idx === history.length - 1;
 
@@ -997,9 +1014,15 @@ export default function SIView() {
                             ? 'Reopened'
                             : log.actionType === 'CLOSED'
                               ? 'Closed'
-                              : log.actionType === 'CREATED'
-                                ? 'Created'
-                                : 'Updated'}
+                              : log.actionType === 'OFFLINE_DRAFT_SYNCED'
+                                ? 'Offline Draft Synced'
+                                : log.actionType === 'DRAFT_SAVED'
+                                  ? 'Draft Saved'
+                                  : log.actionType === 'DRAFT_PUBLISHED'
+                                    ? 'Draft Published'
+                                    : log.actionType === 'CREATED'
+                                      ? 'Created'
+                                      : 'Updated'}
                         </span>
                       </div>
                       <div style={{ fontSize: 12, color: "var(--text-muted, #64748b)", marginTop: 4 }}>

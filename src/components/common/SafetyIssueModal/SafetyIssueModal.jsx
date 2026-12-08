@@ -6,9 +6,11 @@ import { ZONE_MAPPING } from "../../../data/zones";
 import { BUILDINGS } from "../../../data/buildings";
 import { getBuildings, getRooms, getFloors, getContractors } from "../../../services/authService";
 import { observationService } from "../../../services/observationService";
-import { showError } from "../Toast/Toast";
+import { showError, showSuccess } from "../Toast/Toast";
 import { validateUploadFiles, extractApiErrorMessage } from "../../../utils/fileUploadValidation";
 import { getPreferredCameraStream } from "../../../utils/cameraUtils";
+import { enqueueOfflineSubmission, fileToSerializedAttachment } from "../../../utils/offlineLocalDb";
+import { isAppOnline, isOfflineNetworkError } from "../../../utils/offlineSyncManager";
 import "./SafetyIssueModal.css";
 
 export const SAFETY_SUBCATEGORIES = {
@@ -314,14 +316,17 @@ export default function SafetyIssueModal({
     const loadSelectors = async () => {
       try {
         const [buildingsRes, floorsRes, roomsRes, contRes] = await Promise.all([
-          getBuildings(1, 1000),
-          getFloors(1, 1000),
-          getRooms(1, 20000),
-          getContractors(1, 1000).catch(() => ({ data: [] }))
+          getBuildings(1, 1000).catch(() => null),
+          getFloors(1, 1000).catch(() => null),
+          getRooms(1, 20000).catch(() => null),
+          getContractors(1, 1000).catch(() => null)
         ]);
-        setBuildingsList(buildingsRes?.data ?? []);
-        setFloorsList(floorsRes?.data ?? []);
-        setRoomsList(roomsRes?.data?.rows ?? roomsRes?.data ?? roomsRes ?? []);
+        const rawBuildings = buildingsRes?.data?.rows ?? buildingsRes?.data ?? buildingsRes;
+        setBuildingsList(Array.isArray(rawBuildings) ? rawBuildings : []);
+        const rawFloors = floorsRes?.data?.rows ?? floorsRes?.data ?? floorsRes;
+        setFloorsList(Array.isArray(rawFloors) ? rawFloors : []);
+        const rawRooms = roomsRes?.data?.rows ?? roomsRes?.data ?? roomsRes;
+        setRoomsList(Array.isArray(rawRooms) ? rawRooms : []);
         const rawCont = contRes?.data?.rows ?? contRes?.data ?? contRes ?? [];
         let cList = Array.isArray(rawCont) ? [...rawCont] : [];
         const hasNne = cList.some(c => {
@@ -616,7 +621,12 @@ export default function SafetyIssueModal({
       const contractorName = selectedCont
         ? (selectedCont.subContractorName || selectedCont.company_name || selectedCont.contractor_name || selectedCont.name || contractorInvolved)
         : contractorInvolved;
-      const contractorId = selectedCont ? (selectedCont.id || selectedCont.contractor_id) : undefined;
+      const rawContId = selectedCont ? (selectedCont.id || selectedCont.contractor_id) : undefined;
+      const contractorId = rawContId !== undefined && rawContId !== null && !isNaN(Number(rawContId)) ? Number(rawContId) : undefined;
+      const rawUid = currentUser?.id ?? currentUser?.userId;
+      const resolvedUid = (rawUid !== undefined && rawUid !== null && rawUid !== "" && !isNaN(Number(rawUid))) ? Number(rawUid) : undefined;
+      const resolvedCreatorName = currentUser?.name || currentUser?.username || "Safety Inspector";
+      const resolvedCreatorRole = localStorage.getItem("UserType") || currentUser?.role || currentUser?.userType || "DEPARTMENT";
 
       const isOtherSelection = safetySubcategory?.includes("Please Fill") || safetySubcategory?.toLowerCase().includes("other") || (subject || "").toLowerCase().includes("other");
       const effectiveSubcategory = observationType === "POSITIVE"
@@ -624,6 +634,67 @@ export default function SafetyIssueModal({
         : (isOtherSelection && customOtherText.trim()
           ? `20.1 ${customOtherText.trim()}`
           : safetySubcategory);
+      const effectiveDescription = description || (observationType === "POSITIVE"
+        ? `${subject || 'Safety Observation'}: Good Practice`
+        : `${subject}: ${effectiveSubcategory || 'Unsafe condition identified'}`);
+
+      const queueOfflineObservation = async () => {
+        const offlinePhotoFiles = await Promise.all(
+          (photoFiles || []).map((f) => fileToSerializedAttachment(f))
+        );
+        const queued = await enqueueOfflineSubmission({
+          module: "observations",
+          title: subjectInput || subject || "Safety Observation",
+          ownerUserId: resolvedUid !== undefined ? resolvedUid : null,
+          ownerUserName: resolvedCreatorName,
+          ownerRole: resolvedCreatorRole,
+          payload: {
+            observationType,
+            natureOfFinding,
+            subject: subjectInput || subject || "Safety Observation",
+            safetyCategory: subject || "General",
+            ...(effectiveSubcategory ? { subcategory: effectiveSubcategory } : {}),
+            riskLevel,
+            description: effectiveDescription,
+            projectName: effectiveProjectName,
+            ...(building && !isNaN(Number(building)) ? { buildingId: Number(building) } : {}),
+            ...(bName ? { buildingName: bName } : {}),
+            ...(level ? { floorLevel: level } : {}),
+            ...(specificLocation ? { specificLocation } : {}),
+            ...(locationMapImage ? { locationMapImage } : {}),
+            ...(contractorId !== undefined ? { assignedContractorId: contractorId } : {}),
+            ...(contractorName ? { assignedContractorName: contractorName } : {}),
+            ...(subContractor ? { subContractor: subContractor.trim() } : {}),
+            ...(occurrenceDate ? { observationDate: occurrenceDate } : {}),
+            ...(occurrenceTime ? { observationTime: occurrenceTime } : {}),
+            ...(deadline ? { deadline } : {}),
+            ...(resolvedUid !== undefined ? { createdByUserId: resolvedUid } : {}),
+            createdByUserName: resolvedCreatorName,
+            createdByRole: resolvedCreatorRole,
+            offlinePhotoFiles,
+          },
+        });
+        const offlineRef = `OFFLINE-${String(queued.clientOfflineId).slice(-6).toUpperCase()}`;
+        const offlineObs = {
+          id: null,
+          clientOfflineId: queued.clientOfflineId,
+          observationNumber: offlineRef,
+          observationType,
+          subject: subjectInput || subject || "Safety Observation",
+          subcategory: effectiveSubcategory || "",
+          offlineQueued: true,
+        };
+        if (onObservationCreated) {
+          onObservationCreated(offlineObs, itemIndex);
+        }
+        showSuccess("Safety Observation saved offline in LocalDB and linked. It will sync as Draft when reconnected.");
+        onClose();
+      };
+
+      if (!isAppOnline()) {
+        await queueOfflineObservation();
+        return;
+      }
 
       const formData = new FormData();
       formData.append("observationType", observationType);
@@ -632,7 +703,7 @@ export default function SafetyIssueModal({
       formData.append("safetyCategory", subject || "General");
       formData.append("subcategory", effectiveSubcategory || "");
       formData.append("riskLevel", riskLevel);
-      formData.append("description", description || (observationType === "POSITIVE" ? `${subject || 'Safety Observation'}: Good Practice` : `${subject}: ${effectiveSubcategory || 'Unsafe condition identified'}`));
+      formData.append("description", effectiveDescription);
       formData.append("projectName", effectiveProjectName);
 
       if (building) formData.append("buildingId", building);
@@ -640,29 +711,37 @@ export default function SafetyIssueModal({
       if (level) formData.append("floorLevel", level);
       if (specificLocation) formData.append("specificLocation", specificLocation);
       if (locationMapImage) formData.append("locationMapImage", locationMapImage);
-      if (contractorId) formData.append("assignedContractorId", contractorId);
+      if (contractorId !== undefined) formData.append("assignedContractorId", contractorId);
       if (contractorName) formData.append("assignedContractorName", contractorName);
       if (subContractor) formData.append("subContractor", subContractor.trim());
       if (occurrenceDate) formData.append("observationDate", occurrenceDate);
       if (occurrenceTime) formData.append("observationTime", occurrenceTime);
       if (deadline) formData.append("deadline", deadline);
 
-      if (currentUser?.id) formData.append("createdByUserId", currentUser.id);
-      formData.append("createdByUserName", currentUser?.name || currentUser?.username || "Safety Inspector");
-      formData.append("createdByRole", currentUser?.role || "DEPARTMENT");
+      if (resolvedUid !== undefined) formData.append("createdByUserId", resolvedUid);
+      formData.append("createdByUserName", resolvedCreatorName);
+      formData.append("createdByRole", resolvedCreatorRole);
 
       photoFiles.forEach(file => {
         formData.append("photos", file);
       });
 
-      const res = await observationService.createObservation(formData);
-      const createdObs = res?.observation || res;
+      try {
+        const res = await observationService.createObservation(formData);
+        const createdObs = res?.observation || res;
 
-      if (onObservationCreated) {
-        onObservationCreated(createdObs, itemIndex);
+        if (onObservationCreated) {
+          onObservationCreated(createdObs, itemIndex);
+        }
+
+        onClose();
+      } catch (apiErr) {
+        if (isOfflineNetworkError(apiErr)) {
+          await queueOfflineObservation();
+          return;
+        }
+        throw apiErr;
       }
-
-      onClose();
     } catch (err) {
       console.error("Failed to submit safety issue:", err);
       showError(extractApiErrorMessage(err, "Failed to create safety observation."));

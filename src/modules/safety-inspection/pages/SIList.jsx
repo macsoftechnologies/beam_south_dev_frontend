@@ -228,6 +228,12 @@ export default function SIList() {
     fetchInspections();
   }, [fetchInspections]);
 
+  useEffect(() => {
+    const onOfflineSynced = () => fetchInspections();
+    window.addEventListener("beam-offline-sync-complete", onOfflineSynced);
+    return () => window.removeEventListener("beam-offline-sync-complete", onOfflineSynced);
+  }, [fetchInspections]);
+
   // If persisted building filter is active when buildings finish loading, refresh server query with building names
   useEffect(() => {
     if (buildingsList.length > 0 && Array.isArray(filter.building) && filter.building.length > 0) {
@@ -528,6 +534,7 @@ export default function SIList() {
                 <th style={{ minWidth: 110, width: 110, position: "sticky", top: 38, right: 170, zIndex: 20, background: "var(--bg-card, #fff)", borderLeft: "1px solid var(--border-color)", boxShadow: "-4px 0 12px rgba(0,0,0,0.02)" }}>
                   <TableMultiSelectFilter
                     options={[
+                      { label: "Draft (Only Me)", value: "DRAFT" },
                       { label: "Closed", value: "CLOSED" },
                       { label: "In Progress", value: "IN_PROGRESS" }
                     ]}

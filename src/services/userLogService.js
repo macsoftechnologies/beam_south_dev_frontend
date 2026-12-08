@@ -111,9 +111,29 @@ const ACTION_MAP = [
  * @param {string} url    - Request URL path, e.g. "/departments/5"
  * @returns {string}
  */
-export function getActionLabel(method, url) {
+export function getActionLabel(method, url, extra = {}) {
   const m = (method || "").toUpperCase();
   const u = url || "";
+
+  if (extra?.isOfflineSync) {
+    if (/\/observations/i.test(u)) return "OBSERVATION_OFFLINE_DRAFT_SYNCED";
+    if (/\/incidents\/headsup/i.test(u)) return "INCIDENT_OFFLINE_DRAFT_SYNCED";
+    if (/\/safety-inspections/i.test(u)) return "INSPECTION_OFFLINE_DRAFT_SYNCED";
+    if (/\/spot-checks/i.test(u)) return "SPOT_CHECK_OFFLINE_DRAFT_SYNCED";
+    return "OFFLINE_DRAFT_SYNCED";
+  }
+
+  if (extra?.saveAsDraft) {
+    if (/\/observations/i.test(u)) return "OBSERVATION_DRAFT_SAVED";
+    if (/\/incidents\/headsup/i.test(u)) return "INCIDENT_DRAFT_SAVED";
+    if (/\/safety-inspections/i.test(u)) return "INSPECTION_DRAFT_SAVED";
+    if (/\/spot-checks/i.test(u)) return "SPOT_CHECK_DRAFT_SAVED";
+    return "DRAFT_SAVED";
+  }
+
+  if (/\/publish\/?$/i.test(u)) {
+    return "DRAFT_PUBLISHED";
+  }
 
   for (const entry of ACTION_MAP) {
     if (entry.method === m && entry.pattern.test(u)) {
@@ -149,41 +169,71 @@ export function sendUserLog(config, response) {
     const method = (config.method || "").toUpperCase();
     const url = config.url || "";
 
-    // Build body string with password masked
-    let bodyStr = "";
+    // Build body object & extract offline/draft flags (supports JSON and FormData)
+    let bodyObj = {};
     try {
-      const bodyObj =
-        typeof config.data === "string"
-          ? JSON.parse(config.data)
-          : config.data
-            ? { ...config.data }
-            : {};
+      if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+        for (const [k, v] of config.data.entries()) {
+          if (typeof File !== "undefined" && v instanceof File) {
+            bodyObj[k] = bodyObj[k] ? `${bodyObj[k]}, ${v.name}` : v.name;
+          } else {
+            bodyObj[k] = v;
+          }
+        }
+      } else {
+        bodyObj =
+          typeof config.data === "string"
+            ? JSON.parse(config.data)
+            : config.data
+              ? { ...config.data }
+              : {};
+      }
       if (bodyObj.password) bodyObj.password = "••••••";
       if (bodyObj.Password) bodyObj.Password = "••••••";
-      bodyStr = JSON.stringify(bodyObj);
     } catch {
-      bodyStr = typeof config.data === "string" ? config.data : "";
+      bodyObj = { raw: typeof config.data === "string" ? config.data : "" };
     }
 
-    // Retrieve logged-in user from localStorage
+    const isOfflineSync = bodyObj?.isOfflineSync === true || bodyObj?.isOfflineSync === "true";
+    const saveAsDraft = bodyObj?.saveAsDraft === true || bodyObj?.saveAsDraft === "true";
+
+    // Retrieve logged-in user from localStorage (supports id === 0 for Superadmin)
     let userStr = "";
+    let actorLabel = "User";
     try {
       const stored = localStorage.getItem("user");
       if (stored) {
         const parsed = JSON.parse(stored);
+        const uid = parsed.id ?? parsed.userId;
+        actorLabel = parsed.employeeName || parsed.username || parsed.name || "User";
         userStr = JSON.stringify({
-          displayName:
-            parsed.employeeName || parsed.username || parsed.name || "",
+          userId: (uid !== undefined && uid !== null && uid !== "") ? Number(uid) : null,
+          displayName: actorLabel,
           username: parsed.username || "",
           email: parsed.email || "",
+          role: localStorage.getItem("UserType") || parsed.role || parsed.userType || "",
         });
       }
     } catch {
       userStr = localStorage.getItem("user") || "";
     }
 
+    if (isOfflineSync || saveAsDraft) {
+      bodyObj = {
+        ...bodyObj,
+        draftStatus: "DRAFT",
+        createdOfflineWhileNetworkUnavailable: isOfflineSync,
+        syncedByUser: actorLabel,
+        note: isOfflineSync
+          ? `Added by ${actorLabel} when network was unavailable (offline LocalDB) and synced to database in DRAFT status.`
+          : `Saved by ${actorLabel} in DRAFT status.`,
+      };
+    }
+
+    const bodyStr = JSON.stringify(bodyObj);
+
     const payload = {
-      action: getActionLabel(method, url),
+      action: getActionLabel(method, url, { isOfflineSync, saveAsDraft }),
       method,
       url,
       status: String(response?.status ?? ""),

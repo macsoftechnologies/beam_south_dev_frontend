@@ -13,6 +13,7 @@ import { publicViewService } from "../../../services/publicViewService";
 import "../../../styles/module-shared.css";
 import { openLocationMapInNewTab } from "../../../utils/locationMapUrl";
 import { useViewLocationMap } from "../../../utils/locationMapFallback";
+import DraftPublishBanner from "../../../components/common/DraftPublishBanner/DraftPublishBanner";
 
 const getFileAttachmentInfo = (p) => {
   if (!p) return { isDoc: false, type: "FILE", name: "File", color: "#64748b", bg: "#f1f5f9" };
@@ -388,6 +389,22 @@ function SODetails() {
           </button>
         </div>
       )}
+
+      <DraftPublishBanner
+        status={obs.status}
+        ownerUserId={obs.createdByUserId}
+        moduleLabel="Safety Observation"
+        targetStatusLabel={
+          obs.observationType === "POSITIVE"
+            ? "CLOSED"
+            : (obs.assignedContractorName || obs.assignedContractorId ? "ASSIGNED" : "OPEN")
+        }
+        onEdit={!isPublicReadOnly ? () => navigate(`/safety-observations/edit/${obs.id}`) : undefined}
+        onPublish={async () => {
+          const updated = await observationService.publishDraft(obs.id);
+          setData(updated);
+        }}
+      />
 
       <div className="mod-page-header-row" style={{ background: "var(--bg-card, #fff)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03)", marginTop: "16px" }}>
         <div style={{ flex: "1 1 min-content" }}>
@@ -901,8 +918,12 @@ function SODetails() {
                               : log.actionType === "ASSIGNED"
                                 ? "#0EA5E9"
                                 : log.actionType === "ESCALATED"
-                                  ? "#F59E0B"
-                                  : "#2563EB"; // CREATED or default
+                          ? "#F59E0B"
+                          : (log.actionType === "OFFLINE_DRAFT_SYNCED" || log.actionType === "DRAFT_SAVED")
+                            ? "#D97706"
+                            : log.actionType === "DRAFT_PUBLISHED"
+                              ? "#059669"
+                              : "#2563EB"; // CREATED or default
 
                   const isLast = idx === history.length - 1;
 

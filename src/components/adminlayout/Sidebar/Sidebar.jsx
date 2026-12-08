@@ -100,6 +100,12 @@ const MODULE_CONFIG = {
     menu: [
       { name: 'Dashboard', state: 'safety-inspection/dashboard', icon: 'ti-layout-dashboard' },
       { name: 'Inspections', state: 'safety-inspection/list', icon: 'ti-clipboard-list' },
+      {
+        name: 'New Inspection',
+        state: 'safety-inspection/create',
+        icon: 'ti-plus',
+        allowedRoles: ['Admin', 'SuperAdmin', 'Department', 'Department1', 'Operator', 'Site_HSE', 'HSE', 'Safety'],
+      },
     ],
   },
   sc: {
@@ -110,6 +116,12 @@ const MODULE_CONFIG = {
     menu: [
       { name: 'Dashboard', state: 'spot-checks/dashboard', icon: 'ti-layout-dashboard' },
       { name: 'Checks', state: 'spot-checks/list', icon: 'ti-list-check' },
+      {
+        name: 'New Spot Check',
+        state: 'spot-checks/create',
+        icon: 'ti-plus',
+        allowedRoles: ['Admin', 'SuperAdmin', 'Department', 'Department1', 'Operator', 'Site_HSE', 'HSE', 'Safety'],
+      },
     ],
   },
   ptw: null,  // PTW uses role-based menus
@@ -199,9 +211,11 @@ function Sidebar({ sidebarOpen, toggleSidebar }) {
       // ── Safety Inspection ──
       "safety-inspection/dashboard":            "/safety-inspection/dashboard",
       "safety-inspection/list":                 "/safety-inspection/list",
+      "safety-inspection/create":               "/safety-inspection/create",
       // ── Spot Checks ──
       "spot-checks/dashboard":                  "/spot-checks/dashboard",
       "spot-checks/list":                       "/spot-checks/list",
+      "spot-checks/create":                     "/spot-checks/create",
     };
     return mapping[cleanState] || `/${cleanState}`;
   };

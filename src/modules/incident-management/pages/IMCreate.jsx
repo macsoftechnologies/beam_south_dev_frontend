@@ -21,6 +21,8 @@ import {
   getSafetySubcategories,
   formatSafetySubcategoryForSubmit,
 } from "../../../data/safetyCategories";
+import { enqueueOfflineSubmission } from "../../../utils/offlineLocalDb";
+import { isAppOnline, isOfflineNetworkError } from "../../../utils/offlineSyncManager";
 
 export const AnalogTimePicker = ({ initialTime, onSave, onCancel }) => {
   const [hour, setHour] = useState(12);
@@ -323,6 +325,7 @@ function IMCreate() {
   const [userContact, setUserContact] = useState(initialContact);
   const submitterEditedRef = React.useRef({ name: false, email: false, phone: false });
   const [submitted, setSubmitted] = useState(false);
+  const [submittedMode, setSubmittedMode] = useState("online");
 
   useEffect(() => {
     fetchCurrentUserContact().then(c => {
@@ -438,19 +441,22 @@ function IMCreate() {
     const loadSelectors = async () => {
       try {
         const [buildingsRes, floorsRes, roomsRes, contractorsRes] = await Promise.all([
-          getBuildings(1, 1000),
-          getFloors(1, 1000),
-          getRooms(1, 20000),
-          getContractors(1, 1000)
+          getBuildings(1, 1000).catch(() => null),
+          getFloors(1, 1000).catch(() => null),
+          getRooms(1, 20000).catch(() => null),
+          getContractors(1, 1000).catch(() => null)
         ]);
         const rawBuildings = buildingsRes?.data ?? [];
         const sortedBuildings = Array.isArray(rawBuildings)
           ? [...rawBuildings].sort((a, b) => (a.building_name || a.name || "").localeCompare(b.building_name || b.name || "", undefined, { numeric: true, sensitivity: 'base' }))
           : [];
         setBuildingsList(sortedBuildings);
-        setFloorsList(floorsRes?.data ?? []);
-        setRoomsList(roomsRes?.data?.rows ?? roomsRes?.data ?? roomsRes ?? []);
-        setContractorsList(contractorsRes?.data?.rows ?? contractorsRes?.data ?? contractorsRes ?? []);
+        const rawFloors = floorsRes?.data?.rows ?? floorsRes?.data ?? floorsRes;
+        setFloorsList(Array.isArray(rawFloors) ? rawFloors : []);
+        const rawRooms = roomsRes?.data?.rows ?? roomsRes?.data ?? roomsRes;
+        setRoomsList(Array.isArray(rawRooms) ? rawRooms : []);
+        const rawContractors = contractorsRes?.data?.rows ?? contractorsRes?.data ?? contractorsRes;
+        setContractorsList(Array.isArray(rawContractors) ? rawContractors : []);
       } catch (err) {
         console.error("Failed to load request form selector data", err);
       } finally {
@@ -638,14 +644,15 @@ function IMCreate() {
     });
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitHeadsUpForm = async (saveAsDraft = false) => {
     const errs = validate();
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
     setIsLoadingSelectors(true); // Reusing for loading indicator
     try {
       const loggedUser = getLoggedInUserObj();
+      const rawUid = loggedUser?.id ?? loggedUser?.userId;
+      const resolvedUid = (rawUid !== undefined && rawUid !== null && rawUid !== "" && !isNaN(Number(rawUid))) ? Number(rawUid) : undefined;
       const sla = getHeadsUpSlaInfo();
       const submitCat = form.categories[0] || "";
       const submitSevConfig = getCategorySeverityConfig(submitCat, form.actual);
@@ -690,24 +697,58 @@ function IMCreate() {
         gatekeeperName: form.gatekeeperName,
         noFurtherInvestigation: form.noFurtherInvestigation || false,
         submittedBy: form.submitterName?.trim() || userContact.name || getLoggedInUser() || "User",
-        submittedById: loggedUser?.id || undefined,
+        submittedById: resolvedUid !== undefined ? resolvedUid : undefined,
         submittedByEmail: form.submitterEmail?.trim() || userContact.email || loggedUser?.email || undefined,
         submittedByPhone: form.submitterPhone?.trim() || userContact.phone || undefined,
         lateSubmissionReason: sla.isLate ? form.lateSubmissionReason?.trim() : undefined,
         signature: null,
         locationMapImage: locationMapImage || undefined,
-        photos: huPhotos.length > 0 ? huPhotos.map(p => (typeof p === "object" && p?.data ? p.data : p)) : undefined
+        photos: huPhotos.length > 0 ? huPhotos.map(p => (typeof p === "object" && p?.data ? p.data : p)) : undefined,
+        ...(saveAsDraft ? { saveAsDraft: true } : {}),
       };
 
-      await createHeadsUp(payload);
-      setSubmitted(true);
-      setTimeout(() => navigate("/incident-management/list"), 2000);
+      const queueOffline = async () => {
+        await enqueueOfflineSubmission({
+          module: "incidents",
+          title: payload.title || "Incident Heads-Up",
+          ownerUserId: resolvedUid !== undefined ? resolvedUid : null,
+          ownerUserName: payload.submittedBy,
+          ownerRole: loggedUser?.role || "DEPARTMENT",
+          payload,
+        });
+        setSubmittedMode("offline");
+        setSubmitted(true);
+        setTimeout(() => navigate("/incident-management/list"), 1800);
+      };
+
+      if (!isAppOnline()) {
+        await queueOffline();
+        return;
+      }
+
+      try {
+        await createHeadsUp(payload);
+        setSubmittedMode(saveAsDraft ? "draft" : "online");
+        setSubmitted(true);
+        setTimeout(() => navigate("/incident-management/list"), 2000);
+      } catch (apiErr) {
+        if (isOfflineNetworkError(apiErr)) {
+          await queueOffline();
+          return;
+        }
+        throw apiErr;
+      }
     } catch (err) {
       console.error("Failed to submit Heads-Up Notification", err);
       setErrors({ api: "Failed to submit. Please try again." });
     } finally {
       setIsLoadingSelectors(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await submitHeadsUpForm(false);
   };
 
   if (submitted) {
@@ -719,9 +760,19 @@ function IMCreate() {
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
             </svg>
           </div>
-          <h3 style={{ color: "var(--text-main)", margin: "0 0 8px 0" }}>Heads-Up Notification Submitted</h3>
+          <h3 style={{ color: "var(--text-main)", margin: "0 0 8px 0" }}>
+            {submittedMode === "offline"
+              ? "Saved to Offline LocalDB"
+              : submittedMode === "draft"
+                ? "Heads-Up Draft Saved"
+                : "Heads-Up Notification Submitted"}
+          </h3>
           <p style={{ color: "var(--text-muted)", margin: 0, fontSize: "0.9rem" }}>
-            The incident has been reported. Redirecting to list�
+            {submittedMode === "offline"
+              ? "You are currently offline. This report is saved locally and will automatically sync as a private Draft once your connection is restored. Redirecting to list..."
+              : submittedMode === "draft"
+                ? "Saved privately as Draft. Only you can view or publish it to Heads-Up. Redirecting to list..."
+                : "The incident has been reported. Redirecting to list..."}
           </p>
         </div>
       </div>
@@ -1506,6 +1557,14 @@ function IMCreate() {
 
               <div className="mod-form-actions" style={{ marginTop: 24, paddingTop: 16, borderTop: "1px solid var(--border-color)", display: "flex", justifyContent: "flex-end", gap: "12px" }}>
                 <button type="button" className="mod-btn-outline" onClick={() => navigate("/incident-management/list")}>Cancel</button>
+                <button
+                  type="button"
+                  className="mod-btn-outline"
+                  onClick={() => submitHeadsUpForm(true)}
+                  style={{ borderColor: "#d97706", color: "#b45309" }}
+                >
+                  Save as Draft
+                </button>
                 <button type="submit" className="mod-btn-primary im-btn-primary" style={{ background: "#1e293b" }}>Submit Heads-Up Notification</button>
               </div>
             </div>

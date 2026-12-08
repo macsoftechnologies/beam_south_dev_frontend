@@ -7,6 +7,12 @@ export const createHeadsUp = async (data) => {
   return response.data;
 };
 
+// Publish a DRAFT Incident Heads-Up to active HEADS_UP stage
+export const publishHeadsUpDraft = async (incidentId) => {
+  const response = await api.post(`/incidents/${incidentId}/publish`);
+  return response.data;
+};
+
 // Update Heads-Up Notification (Stage 1)
 export const updateHeadsUp = async (incidentId, data) => {
   const response = await api.put(`/incidents/${incidentId}/headsup/`, data);

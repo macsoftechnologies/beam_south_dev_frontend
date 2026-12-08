@@ -12,6 +12,8 @@ import { observationService } from "../../../services/observationService";
 import SafetyIssueModal from "../../../components/common/SafetyIssueModal/SafetyIssueModal";
 import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import { getModuleUserContext } from "../../../utils/modulePermissions";
+import { enqueueOfflineSubmission } from "../../../utils/offlineLocalDb";
+import { isAppOnline, isOfflineNetworkError } from "../../../utils/offlineSyncManager";
 import "../../../styles/module-shared.css";
 import "./SCDashboard.css";
 import "./SCCreate.css";
@@ -250,10 +252,10 @@ export default function SCCreate() {
     const loadData = async () => {
       try {
         const [bRes, fRes, rRes, cRes, eRes] = await Promise.all([
-          getBuildings(1, 1000),
-          getFloors(1, 1000),
-          getRooms(1, 20000),
-          getContractors(1, 1000),
+          getBuildings(1, 1000).catch(() => null),
+          getFloors(1, 1000).catch(() => null),
+          getRooms(1, 20000).catch(() => null),
+          getContractors(1, 1000).catch(() => null),
           getEmployees(1, 1000).catch(() => ({ data: [] }))
         ]);
 
@@ -454,8 +456,8 @@ export default function SCCreate() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = async (e) => {
-    if (e) e.preventDefault();
+  const handleSubmit = async (e, saveAsDraft = false) => {
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
     if (!form.companyInvolved) {
       showError("Please select the Company / Contractor involved.");
       return;
@@ -578,15 +580,46 @@ export default function SCCreate() {
         createdByUserName: currentUser?.name || currentUser?.username || 'Superadmin',
         createdByRole: currentUser?.role || 'Admin',
         locationMapImage: locationMapImage || undefined,
+        ...(saveAsDraft ? { saveAsDraft: true } : {}),
       };
 
-      await spotCheckService.createSpotCheck(payload);
-      if (finalSafetyIssueRef) {
-        showSuccess(`Spot Check saved and linked to Safety Observation ${finalSafetyIssueRef}!`);
-      } else {
-        showSuccess("Spot Check record saved successfully!");
+      const rawUid = currentUser?.id ?? currentUser?.userId;
+      const resolvedUid = (rawUid !== undefined && rawUid !== null && rawUid !== "" && !isNaN(Number(rawUid))) ? Number(rawUid) : undefined;
+      const queueOffline = async () => {
+        await enqueueOfflineSubmission({
+          module: "spot-checks",
+          title: payload.activityName || payload.companyInvolved || "Spot Check",
+          ownerUserId: resolvedUid !== undefined ? resolvedUid : null,
+          ownerUserName: payload.createdByUserName,
+          ownerRole: payload.createdByRole,
+          payload,
+        });
+        showSuccess("Spot Check saved offline in LocalDB (IndexedDB). It will sync as a private Draft when reconnected.");
+        navigate("/spot-checks/list");
+      };
+
+      if (!isAppOnline()) {
+        await queueOffline();
+        return;
       }
-      navigate("/spot-checks/list");
+
+      try {
+        await spotCheckService.createSpotCheck(payload);
+        if (saveAsDraft) {
+          showSuccess("Spot Check saved as a private Draft.");
+        } else if (finalSafetyIssueRef) {
+          showSuccess(`Spot Check saved and linked to Safety Observation ${finalSafetyIssueRef}!`);
+        } else {
+          showSuccess("Spot Check record saved successfully!");
+        }
+        navigate("/spot-checks/list");
+      } catch (apiErr) {
+        if (isOfflineNetworkError(apiErr)) {
+          await queueOffline();
+          return;
+        }
+        throw apiErr;
+      }
     } catch (err) {
       console.error("Failed to submit spot check:", err);
       showError(err?.response?.data?.message || err?.message || "Failed to submit spot check.");
@@ -1287,7 +1320,16 @@ export default function SCCreate() {
 
         <div className="sc-form-footer">
           <button type="button" className="mod-btn-outline" onClick={() => navigate("/spot-checks/list")} disabled={isSubmitting}>Cancel</button>
-          <button type="button" className="mod-btn-primary" onClick={handleSubmit} disabled={isSubmitting}>
+          <button
+            type="button"
+            className="mod-btn-outline"
+            onClick={(e) => handleSubmit(e, true)}
+            disabled={isSubmitting}
+            style={{ borderColor: "#d97706", color: "#b45309" }}
+          >
+            Save as Draft
+          </button>
+          <button type="button" className="mod-btn-primary" onClick={(e) => handleSubmit(e, false)} disabled={isSubmitting}>
             {isSubmitting ? (
               <>
                 <i className="ti ti-loader ti-spin" style={{ marginRight: "6px" }}></i> Submitting...
@@ -1340,7 +1382,8 @@ export default function SCCreate() {
             setForm(prev => ({
               ...prev,
               safetyIssueCreated: "No",
-              safetyIssueRef: obsNum
+              safetyIssueRef: obsNum,
+              safetyIssueClientOfflineId: createdObs?.clientOfflineId || ""
             }));
             setShowSafetyModal(false);
             showSuccess(`Safety Observation ${obsNum} created and linked to this Spot Check!`);

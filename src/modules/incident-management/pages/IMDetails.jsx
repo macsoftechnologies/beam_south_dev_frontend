@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import PageHeader from "../../../components/common/PageHeader/PageHeader";
-import { getIncidentById, updateHeadsUp, approveHeadsUp, submitInitialReport, approveInitialReport, getActionItems, addActionItem, updateActionItem, deleteActionItem, deleteIncident, saveInvestigation, reviewInvestigation, closeIncident, reopenIncident, exportIncidentPdf, uploadIncidentAttachment, returnForRevision } from "../../../services/incidentService";
+import { getIncidentById, publishHeadsUpDraft, updateHeadsUp, approveHeadsUp, submitInitialReport, approveInitialReport, getActionItems, addActionItem, updateActionItem, deleteActionItem, deleteIncident, saveInvestigation, reviewInvestigation, closeIncident, reopenIncident, exportIncidentPdf, uploadIncidentAttachment, returnForRevision } from "../../../services/incidentService";
 import { getBuildings, getFloors, getContractors, getRooms, getUserContactDetails, fetchCurrentUserContact } from "../../../services/authService";
 import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import Loader from "../../../components/common/Loader/Loader";
@@ -34,6 +34,7 @@ import {
   formatSafetySubcategoryForSubmit,
   parseSafetySubcategory,
 } from "../../../data/safetyCategories";
+import DraftPublishBanner from "../../../components/common/DraftPublishBanner/DraftPublishBanner";
 
 const getAttachmentUrl = (url) => {
   if (!url) return "#";
@@ -4383,7 +4384,21 @@ export default function IMDetails() {
             Back to Incidents List
           </button>
         </div>
-      )}      <div className="inc-head" style={{ background: "var(--bg-card, #fff)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "0 4px 12px rgba(0,0,0,0.03)", marginBottom: "32px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "20px" }}>
+      )}
+
+      <DraftPublishBanner
+        status={incident.stage}
+        ownerUserId={incident.reporterId ?? rawIncident?.headsUp?.submittedById}
+        moduleLabel="Incident Heads-Up"
+        targetStatusLabel="HEADS_UP"
+        onPublish={async () => {
+          await publishHeadsUpDraft(incident.id);
+          const fresh = await getIncidentById(id);
+          setRawIncident(fresh?.data || fresh);
+        }}
+      />
+
+      <div className="inc-head" style={{ background: "var(--bg-card, #fff)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "0 4px 12px rgba(0,0,0,0.03)", marginBottom: "32px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "20px" }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px", flexWrap: "wrap" }}>
             <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-muted)", background: "var(--bg-dark)", padding: "4px 10px", borderRadius: "6px", border: "1px solid var(--border-color)" }}>{incident.caseNumber || incident.id}</span>
@@ -5192,22 +5207,40 @@ export default function IMDetails() {
                     date: formatDateTime(headsUpData.approvedTime || headsUpData.updatedTime)
                   });
                 }
+                let hasOfflineOrDraftEntry = false;
                 if (headsUpData?.editHistory && Array.isArray(headsUpData.editHistory)) {
                   headsUpData.editHistory.forEach(ed => {
                     const eventTime = ed.timestamp || ed.returnedTime || ed.editedTime || ed.date || ed.time;
+                    const isOfflineDraft = ed.action === "OFFLINE_DRAFT_SYNCED" || ed.action === "DRAFT_SAVED" || ed.status === "DRAFT";
+                    const isDraftPublish = ed.action === "DRAFT_PUBLISHED";
+                    if (isOfflineDraft) hasOfflineOrDraftEntry = true;
                     const isReturned = ed.status === "RETURNED_FOR_REVISION" || (ed.action && String(ed.action).toLowerCase().includes("return"));
                     allEvents.push({
-                      text: isReturned
-                        ? `Heads-Up Notification returned for revision${ed.reason ? ` — "${ed.reason}"` : ''}`
-                        : `Heads-Up Notification edited & re-submitted${ed.reason ? ` — "${ed.reason}"` : ''}`,
-                      user: ed.returnedBy || ed.editedBy || "User",
+                      text: isOfflineDraft
+                        ? (ed.reason || "Added when network was unavailable (offline LocalDB) and synced in DRAFT status")
+                        : isDraftPublish
+                          ? (ed.reason || "Heads-Up Draft published to HEADS_UP status")
+                          : isReturned
+                            ? `Heads-Up Notification returned for revision${ed.reason ? ` — "${ed.reason}"` : ''}`
+                            : `Heads-Up Notification edited & re-submitted${ed.reason ? ` — "${ed.reason}"` : ''}`,
+                      user: ed.returnedBy || ed.editedBy || headsUpData.submittedBy || "User",
                       rawDate: eventTime,
                       date: formatDateTime(eventTime)
                     });
                   });
                 }
-                if (headsUpData && (headsUpData.submittedBy || headsUpData.createdTime || incident?.id)) {
-                  const huRawDate = headsUpData.submittedTime || headsUpData.createdTime || headsUpData.createdAt || incident?.createdTime;
+                if (incident?.syncedFromOffline && !hasOfflineOrDraftEntry) {
+                  const offlineSyncTime = incident?.syncedAt || incident?.createdTime;
+                  const offlineActor = headsUpData?.submittedBy || incident?.reporterName || incident?.reportedBy || "User";
+                  allEvents.push({
+                    text: `Added by ${offlineActor} when network was unavailable (offline LocalDB) and synced in DRAFT status`,
+                    user: offlineActor,
+                    rawDate: offlineSyncTime,
+                    date: formatDateTime(offlineSyncTime)
+                  });
+                }
+                if (headsUpData && incident?.stage !== "DRAFT" && (headsUpData.submittedBy || headsUpData.createdTime || incident?.id)) {
+                  const huRawDate = incident?.publishedAt || headsUpData.submittedTime || headsUpData.createdTime || headsUpData.createdAt || incident?.createdTime;
                   allEvents.push({
                     text: "Heads-Up Notification submitted",
                     user: headsUpData.submittedBy || incident?.reporterName || incident?.reportedBy || "User",
@@ -8047,7 +8080,7 @@ export default function IMDetails() {
                             if (resolvedIrPhone) {
                               formData.append("submittedByPhone", resolvedIrPhone);
                             }
-                            if (loggedInUserObj?.id) {
+                            if (loggedInUserObj?.id !== undefined && loggedInUserObj?.id !== null && loggedInUserObj?.id !== "") {
                               formData.append("submittedById", String(loggedInUserObj.id));
                             }
 
@@ -8806,7 +8839,6 @@ export default function IMDetails() {
                               className={`mod-form-input ${w.employer.trim() ? 'success-styled' : ''}`}
                               value={w.employer}
                               onChange={e => updateInvWitness(i, 'employer', e.target.value)}
-                              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addInvWitness(); } }}
                             />
                           </div>
                           <div className="mod-form-group">

@@ -8,6 +8,7 @@ import { showSuccess, showError } from "../../../components/common/Toast/Toast";
 import Swal from "sweetalert2";
 import "./SCView.css";
 import { useViewLocationMap } from "../../../utils/locationMapFallback";
+import DraftPublishBanner from "../../../components/common/DraftPublishBanner/DraftPublishBanner";
 
 export default function SCView() {
   const { id } = useParams();
@@ -156,6 +157,7 @@ export default function SCView() {
 
   const isCompliant = spotCheck.chk3_2 === "Yes";
   const displayId = spotCheck.spotCheckRef || `SC-${spotCheck.id}`;
+  const isDraft = spotCheck.status === 'DRAFT';
   const isClosed = spotCheck.status === 'CLOSED' || spotCheck.status === 'COMPLETED';
 
   const highRiskList = Array.isArray(spotCheck.highRiskActivities)
@@ -194,6 +196,17 @@ export default function SCView() {
         </div>
       )}
 
+      <DraftPublishBanner
+        status={spotCheck?.status}
+        ownerUserId={spotCheck?.createdByUserId}
+        moduleLabel="Spot Check"
+        targetStatusLabel="COMPLETED"
+        onPublish={async () => {
+          const fresh = await spotCheckService.publishDraft(spotCheck?.id || id);
+          setSpotCheck(fresh);
+        }}
+      />
+
       {/* ── Compact Sleek Header ── */}
       <div className="scview-hero-card">
         <div className="scview-hero-content">
@@ -212,9 +225,9 @@ export default function SCView() {
             </div>
 
             <div className="scview-hero-meta-bar">
-              <span className={`sc-badge ${isClosed ? 'sc-badge-success' : 'sc-badge-info'}`}>
-                <i className={`ti ${isClosed ? 'ti-lock-check' : 'ti-clock'}`} style={{ marginRight: 3 }}></i>
-                {isClosed ? 'Closed' : 'In Progress'}
+              <span className={`sc-badge ${isDraft ? 'sc-badge-warning' : (isClosed ? 'sc-badge-success' : 'sc-badge-info')}`}>
+                <i className={`ti ${isDraft ? 'ti-file-pencil' : (isClosed ? 'ti-lock-check' : 'ti-clock')}`} style={{ marginRight: 3 }}></i>
+                {isDraft ? 'Draft' : (isClosed ? 'Closed' : 'In Progress')}
               </span>
               {spotCheck.activityName && (
                 <span className="scview-meta-chip">
@@ -779,6 +792,108 @@ export default function SCView() {
           </div>
         </div>
       </div>
+
+      {/* ── Audit Trail & Workflow History ── */}
+      {(() => {
+        const rawLogs = Array.isArray(spotCheck.auditLogs)
+          ? spotCheck.auditLogs
+          : (typeof spotCheck.auditLogs === "string"
+            ? (() => { try { return JSON.parse(spotCheck.auditLogs || "[]"); } catch { return []; } })()
+            : []);
+        const logsToRender = rawLogs.length > 0
+          ? rawLogs
+          : (spotCheck.syncedFromOffline
+            ? [{
+                actionType: "OFFLINE_DRAFT_SYNCED",
+                status: spotCheck.status,
+                performedByUserName: spotCheck.createdByUserName || spotCheck.inspectorName || "User",
+                performedByUserRole: spotCheck.createdByRole || "DEPARTMENT",
+                remarks: `Added by ${spotCheck.createdByUserName || spotCheck.inspectorName || "User"} when network was unavailable (offline LocalDB) and synced to database in DRAFT status.`,
+                timestamp: spotCheck.syncedAt || spotCheck.createdTime,
+              }]
+            : []);
+
+        return (
+          <div className="scview-card" style={{ marginTop: 20 }}>
+            <div className="scview-card-header">
+              <div className="scview-card-title">
+                <i className="ti ti-history"></i> Audit Trail &amp; Sync Log
+              </div>
+            </div>
+            <div className="scview-card-body" style={{ padding: "20px 24px" }}>
+              {logsToRender.length === 0 ? (
+                <div style={{ fontSize: 13, color: "var(--text-muted, #64748b)", fontStyle: "italic" }}>
+                  No audit trail entries recorded yet.
+                </div>
+              ) : (
+                logsToRender.map((log, idx) => {
+                  const dotColor =
+                    log.actionType === "OFFLINE_DRAFT_SYNCED" || log.actionType === "DRAFT_SAVED"
+                      ? "#d97706"
+                      : log.actionType === "DRAFT_PUBLISHED"
+                        ? "#059669"
+                        : "#2563eb";
+                  const isLast = idx === logsToRender.length - 1;
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        position: "relative",
+                        paddingLeft: 22,
+                        borderLeft: isLast ? "2px solid transparent" : "2px solid var(--border-color, #e2e8f0)",
+                        paddingBottom: isLast ? 0 : 18,
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: "absolute",
+                          left: -6,
+                          top: 4,
+                          width: 10,
+                          height: 10,
+                          borderRadius: "50%",
+                          background: dotColor,
+                          border: "2px solid var(--bg-card, #ffffff)",
+                          boxShadow: `0 0 0 1px ${dotColor}`,
+                        }}
+                      />
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 13, color: "var(--text-main, #0f172a)" }}>
+                          {log.actionType === "OFFLINE_DRAFT_SYNCED"
+                            ? "Offline Draft Synced"
+                            : log.actionType === "DRAFT_SAVED"
+                              ? "Draft Saved"
+                              : log.actionType === "DRAFT_PUBLISHED"
+                                ? "Draft Published"
+                                : log.actionType || "Created"}
+                        </strong>
+                        {log.status && (
+                          <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 12, background: `${dotColor}18`, color: dotColor }}>
+                            {log.status}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted, #64748b)", marginTop: 3 }}>
+                        By <strong>{log.performedByUserName || "User"}</strong> ({log.performedByUserRole || "DEPARTMENT"})
+                      </div>
+                      {log.remarks && (
+                        <div style={{ fontSize: 12, color: "var(--text-muted, #475569)", marginTop: 3, fontStyle: "italic" }}>
+                          "{log.remarks}"
+                        </div>
+                      )}
+                      {log.timestamp && (
+                        <div style={{ fontSize: 11, color: "var(--text-muted, #94a3b8)", marginTop: 3 }}>
+                          {formatDate(log.timestamp)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Image Modal Preview ── */}
       {selectedPreviewImage && (

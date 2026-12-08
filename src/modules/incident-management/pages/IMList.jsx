@@ -286,7 +286,28 @@ const StatusTracker = ({ inc, pipeline, isPendingClosure: initialIsPendingClosur
   if (order.hasOwnProperty(normalizedPipeline)) curIdx = order[normalizedPipeline];
   else if (order.hasOwnProperty(pipeline)) curIdx = order[pipeline];
 
+  const isDraftStage = normalizedPipeline === "DRAFT" || String(pipeline || "").toUpperCase() === "DRAFT";
   const closed = normalizedPipeline === "CLOSED" || pipeline === "Closed";
+
+  if (isDraftStage) {
+    return (
+      <div className="st-track" title="Private Draft (Only visible to you until published)">
+        <span
+          className="st-label"
+          style={{
+            color: "#b45309",
+            background: "rgba(217, 119, 6, 0.14)",
+            border: "1px solid rgba(217, 119, 6, 0.35)",
+            padding: "2px 8px",
+            borderRadius: "4px",
+            fontWeight: 700,
+          }}
+        >
+          Draft (Private)
+        </span>
+      </div>
+    );
+  }
 
   const hasReopen = Boolean(
     (Array.isArray(realReopenLogs) && realReopenLogs.length > 0) ||
@@ -626,6 +647,12 @@ function IMList() {
   useEffect(() => {
     fetchIncidents();
   }, [currentPage, itemsPerPage, filters, isContractor, contractorId, myContractorName]);
+
+  useEffect(() => {
+    const onOfflineSynced = () => fetchIncidents();
+    window.addEventListener("beam-offline-sync-complete", onOfflineSynced);
+    return () => window.removeEventListener("beam-offline-sync-complete", onOfflineSynced);
+  }, []);
 
   useEffect(() => {
     fetchStats();
@@ -1051,6 +1078,7 @@ function IMList() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <TableMultiSelectFilter
                         options={[
+                          { label: "Draft (Only Me)", value: "DRAFT" },
                           { label: "Open", value: "OPEN" },
                           { label: "Heads-Up (1h)", value: "HEADS_UP" },
                           { label: "Initial Report (24h)", value: "INITIAL_REPORT" },

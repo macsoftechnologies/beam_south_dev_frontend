@@ -4,7 +4,9 @@ import { Outlet, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar/Sidebar'
 import Navbar from './Navbar/Navbar'
 import Footer from './Footer/Footer'
+import OfflineSyncBanner from '../common/OfflineSyncBanner/OfflineSyncBanner'
 import { syncActiveModuleRole } from '../../utils/modulePermissions'
+import { warmOfflineLookups } from '../../utils/offlineLookupWarmup'
 
 import './Layout.css'
 
@@ -14,7 +16,14 @@ function Layout() {
 
   useEffect(() => {
     syncActiveModuleRole(location.pathname)
+    warmOfflineLookups()
   }, [location.pathname])
+
+  useEffect(() => {
+    const onOnline = () => warmOfflineLookups(true)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [])
 
   const [theme, setTheme] = useState(() => {
   const saved = localStorage.getItem('app-theme') || 'default-dark'
@@ -58,6 +67,8 @@ useEffect(() => {
           theme={theme}
           onThemeChange={setTheme}
         />
+
+        <OfflineSyncBanner />
 
         <div className="page-content">
           <Outlet />

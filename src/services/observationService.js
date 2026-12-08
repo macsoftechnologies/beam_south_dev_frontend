@@ -120,7 +120,15 @@ export const observationService = {
   },
 
   /**
-   * Delete an observation record (Admin/SuperAdmin only)
+   * Publish a DRAFT Safety Observation to its original active status (OPEN / ASSIGNED / CLOSED)
+   */
+  async publishDraft(id) {
+    const response = await api.post(`observations/${id}/publish`);
+    return response.data;
+  },
+
+  /**
+   * Delete an observation record (Admin/SuperAdmin only, or creator if DRAFT)
    */
   async deleteObservation(id, params = {}) {
     const response = await api.delete(`observations/${id}`, { params });

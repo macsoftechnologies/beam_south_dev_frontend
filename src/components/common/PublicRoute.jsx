@@ -1,6 +1,17 @@
 import React from "react";
 import { Navigate } from "react-router-dom";
 
+const isClientOffline = () => {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true;
+  }
+  try {
+    return localStorage.getItem("beam_simulated_offline") === "1";
+  } catch {
+    return false;
+  }
+};
+
 export const isTokenValid = () => {
   const token = localStorage.getItem("token");
   const user = localStorage.getItem("user");
@@ -24,6 +35,10 @@ export const isTokenValid = () => {
         if (decoded && decoded.exp) {
           const currentTime = Math.floor(Date.now() / 1000);
           if (decoded.exp <= currentTime) {
+            // Allow continuing in offline mode so field users aren't locked out of Create forms mid-shift
+            if (isClientOffline() && user) {
+              return true;
+            }
             localStorage.removeItem("token");
             localStorage.removeItem("user");
             localStorage.removeItem("tempUser");

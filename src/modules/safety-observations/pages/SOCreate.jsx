@@ -14,6 +14,8 @@ import { AnalogTimePicker } from "../../incident-management/pages/IMCreate";
 import { showError } from "../../../components/common/Toast/Toast";
 import { validateUploadFiles, extractApiErrorMessage } from "../../../utils/fileUploadValidation";
 import { getPreferredCameraStream } from "../../../utils/cameraUtils";
+import { enqueueOfflineSubmission, fileToSerializedAttachment } from "../../../utils/offlineLocalDb";
+import { isAppOnline, isOfflineNetworkError } from "../../../utils/offlineSyncManager";
 import "../../../styles/module-shared.css";
 
 const defaultProjectName = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').toLowerCase().includes('north')
@@ -97,6 +99,7 @@ function SOCreate() {
 
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [submittedMode, setSubmittedMode] = useState("online"); // 'online' | 'draft' | 'offline'
   const [submitted, setSubmitted] = useState(false);
   const [photoFiles, setPhotoFiles] = useState([]);
   const [photoPreviews, setPhotoPreviews] = useState([]);
@@ -220,42 +223,43 @@ function SOCreate() {
     const loadSelectors = async () => {
       try {
         const [contractorsRes, buildingsRes, floorsRes, roomsRes] = await Promise.all([
-          getContractors(1, 1000),
-          getBuildings(1, 1000),
-          getFloors(1, 1000),
-          getRooms(1, 20000),
+          getContractors(1, 1000).catch(() => null),
+          getBuildings(1, 1000).catch(() => null),
+          getFloors(1, 1000).catch(() => null),
+          getRooms(1, 20000).catch(() => null),
         ]);
 
         const rawContractors = contractorsRes?.data?.rows || contractorsRes?.data || contractorsRes || [];
         let cList = Array.isArray(rawContractors) ? [...rawContractors] : [];
 
         // Ensure NNE is always available in the contractor dropdown for assignment
-        const hasNne = cList.some((c) => {
+        let nneEntry = cList.find((c) => {
           const cName = String(c.subContractorName || c.company_name || c.contractor_name || c.subcontractor_name || c.name || "").toUpperCase().trim();
           return cName === "NNE" || cName.includes("NNE");
         });
 
-        if (!hasNne) {
-          cList.push({
+        if (!nneEntry) {
+          nneEntry = {
             id: "NNE",
             subContractorName: "NNE",
             company_name: "NNE",
             name: "NNE",
-          });
+          };
+          cList.push(nneEntry);
+        }
+
+        // Contractor users in Safety Observations can only assign to NNE;
+        // Department / Admin / other roles see all contractors + NNE.
+        if (isContractor) {
+          cList = [nneEntry];
         }
 
         setContractorsList(cList);
 
         // Auto-select NNE as default contractor only for contractor-role users
-        if (!id && isContractor) {
-          const nneEntry = cList.find((c) => {
-            const cName = String(c.subContractorName || c.company_name || c.contractor_name || c.subcontractor_name || c.name || "").toUpperCase().trim();
-            return cName === "NNE" || cName.includes("NNE");
-          });
-          if (nneEntry) {
-            const nneName = nneEntry.subContractorName || nneEntry.company_name || nneEntry.contractor_name || nneEntry.subcontractor_name || nneEntry.name || "NNE";
-            setForm((prev) => ({ ...prev, assignedContractorId: String(nneEntry.id), assignedContractorName: nneName }));
-          }
+        if (!id && isContractor && nneEntry) {
+          const nneName = nneEntry.subContractorName || nneEntry.company_name || nneEntry.contractor_name || nneEntry.subcontractor_name || nneEntry.name || "NNE";
+          setForm((prev) => ({ ...prev, assignedContractorId: String(nneEntry.id), assignedContractorName: nneName }));
         }
 
         const rawBuildings = buildingsRes?.data?.rows || buildingsRes?.data || buildingsRes || [];
@@ -549,19 +553,76 @@ function SOCreate() {
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: null }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitObservationForm = async (saveAsDraft = false) => {
     const errs = validate();
     if (Object.keys(errs).length) {
       setErrors(errs);
       return;
     }
 
+    const dbBuilding = buildingsList.find((b) => String(b.build_id || b.id) === String(building));
+    const bName = dbBuilding ? dbBuilding.building_name || dbBuilding.name : "";
+    const finalSubcategory =
+      form.subcategory === "Please Fill"
+        ? (form.customSubcategory ? `Other: ${form.customSubcategory}` : "Other")
+        : form.subcategory;
+
+    const rawUid = currentUser?.id ?? currentUser?.userId;
+    const resolvedUid = (rawUid !== undefined && rawUid !== null && rawUid !== "" && !isNaN(Number(rawUid))) ? Number(rawUid) : undefined;
+
+    const saveOfflineToLocalDb = async () => {
+      const offlinePhotoFiles = await Promise.all(
+        (photoFiles || []).map((f) => fileToSerializedAttachment(f))
+      );
+      await enqueueOfflineSubmission({
+        module: "observations",
+        title: form.subject || "Safety Observation",
+        ownerUserId: resolvedUid !== undefined ? resolvedUid : null,
+        ownerUserName: currentUser.name || currentUser.username || "User",
+        ownerRole: userRole,
+        payload: {
+          observationType: form.observationType,
+          natureOfFinding: form.natureOfFinding,
+          date: form.date,
+          observationDate: form.date,
+          time: form.time,
+          observationTime: form.time,
+          subject: form.subject,
+          safetyCategory: form.safetyCategory,
+          ...(finalSubcategory ? { subcategory: finalSubcategory } : {}),
+          riskLevel: form.riskLevel,
+          description: form.description,
+          projectName: defaultProjectName,
+          ...(building ? { buildingId: Number(building) } : {}),
+          ...(bName ? { buildingName: bName } : {}),
+          ...(level ? { floorLevel: level } : {}),
+          specificLocation: form.specificLocation,
+          ...(locationMapImage ? { locationMapImage } : {}),
+          ...(form.assignedContractorId && !isNaN(Number(form.assignedContractorId))
+            ? { assignedContractorId: Number(form.assignedContractorId) }
+            : {}),
+          ...(form.assignedContractorName ? { assignedContractorName: form.assignedContractorName } : {}),
+          ...(form.subContractor ? { subContractor: form.subContractor.trim() } : {}),
+          ...(form.immediateActionTaken ? { immediateActionTaken: form.immediateActionTaken } : {}),
+          createdByUserId: resolvedUid,
+          createdByUserName: currentUser.username || currentUser.name || "User",
+          createdByRole: userRole,
+          ...(isContractor && modCtx.contractorId ? { createdByContractorId: modCtx.contractorId } : {}),
+          offlinePhotoFiles,
+        },
+      });
+      setSubmittedMode("offline");
+      setSubmitted(true);
+      setTimeout(() => navigate("/safety-observations/list"), 1500);
+    };
+
     try {
       setSubmitting(true);
 
-      const dbBuilding = buildingsList.find((b) => String(b.build_id || b.id) === String(building));
-      const bName = dbBuilding ? dbBuilding.building_name || dbBuilding.name : "";
+      if (!isEditMode && !isAppOnline()) {
+        await saveOfflineToLocalDb();
+        return;
+      }
 
       const formData = new FormData();
       formData.append("observationType", form.observationType);
@@ -572,10 +633,6 @@ function SOCreate() {
       formData.append("observationTime", form.time);
       formData.append("subject", form.subject);
       formData.append("safetyCategory", form.safetyCategory);
-      const finalSubcategory =
-        form.subcategory === "Please Fill"
-          ? (form.customSubcategory ? `Other: ${form.customSubcategory}` : "Other")
-          : form.subcategory;
       if (finalSubcategory) {
         formData.append("subcategory", finalSubcategory);
       }
@@ -594,7 +651,6 @@ function SOCreate() {
       if (form.subContractor) formData.append("subContractor", form.subContractor.trim());
       if (form.immediateActionTaken) formData.append("immediateActionTaken", form.immediateActionTaken);
 
-      // Append selected photo files to the multipart request
       if (photoFiles && photoFiles.length > 0) {
         photoFiles.forEach((file) => {
           formData.append("photos", file);
@@ -609,27 +665,43 @@ function SOCreate() {
         formData.append("editRemarks", "Observation details updated by department user.");
 
         await observationService.updateObservation(id, formData);
+        setSubmittedMode("online");
         setSubmitted(true);
         setTimeout(() => navigate(`/safety-observations/details/${id}`), 1200);
       } else {
-        formData.append("createdByUserId", currentUser.id || "");
+        formData.append("createdByUserId", resolvedUid !== undefined ? resolvedUid : "");
         formData.append("createdByUserName", submitterName.trim() || currentUser.name || currentUser.username || userContact.name || "User");
         if (submitterEmail.trim()) formData.append("createdByEmail", submitterEmail.trim());
         if (submitterPhone.trim()) formData.append("createdByPhone", submitterPhone.trim());
         formData.append("createdByRole", userRole);
         const cId = isContractor ? modCtx.contractorId : null;
         if (cId) formData.append("createdByContractorId", cId);
+        if (saveAsDraft) formData.append("saveAsDraft", "true");
 
         await observationService.createObservation(formData);
+        setSubmittedMode(saveAsDraft ? "draft" : "online");
         setSubmitted(true);
         setTimeout(() => navigate("/safety-observations/list"), 1500);
       }
     } catch (err) {
+      if (!isEditMode && isOfflineNetworkError(err)) {
+        try {
+          await saveOfflineToLocalDb();
+          return;
+        } catch (localErr) {
+          console.error("Failed to queue offline observation:", localErr);
+        }
+      }
       console.error("Error saving observation:", err);
       showError(extractApiErrorMessage(err, `Failed to ${isEditMode ? "update" : "create"} safety observation.`));
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await submitObservationForm(false);
   };
 
   if (isEditMode && isLoadingDetails) {
@@ -696,10 +768,22 @@ function SOCreate() {
             </svg>
           </div>
           <h2 style={{ margin: "0 0 12px", color: "var(--text-main)" }}>
-            {isEditMode ? "Observation Details Updated" : "Observation Submitted"}
+            {isEditMode
+              ? "Observation Details Updated"
+              : submittedMode === "offline"
+                ? "Saved Offline in LocalDB"
+                : submittedMode === "draft"
+                  ? "Saved as Draft"
+                  : "Observation Submitted"}
           </h2>
           <p style={{ margin: 0, color: "var(--text-muted)" }}>
-            {isEditMode ? "Redirecting to observation record..." : "Redirecting to observations list..."}
+            {isEditMode
+              ? "Redirecting to observation record..."
+              : submittedMode === "offline"
+                ? "Stored locally in IndexedDB. It will sync to the database as a private Draft when you are back online."
+                : submittedMode === "draft"
+                  ? "Draft saved privately to you. Publish it from the details page when ready."
+                  : "Redirecting to observations list..."}
           </p>
         </div>
       </div>
@@ -1360,6 +1444,17 @@ function SOCreate() {
             >
               Cancel
             </button>
+            {!isEditMode && (
+              <button
+                type="button"
+                className="mod-btn-outline"
+                disabled={submitting}
+                onClick={() => submitObservationForm(true)}
+                style={{ borderColor: "#d97706", color: "#b45309" }}
+              >
+                Save as Draft
+              </button>
+            )}
             <button
               type="submit"
               className="mod-btn-primary"

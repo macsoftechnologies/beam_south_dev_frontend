@@ -44,7 +44,16 @@ export const safetyInspectionService = {
   },
 
   /**
-   * Delete a safety inspection (Admin/SuperAdmin only)
+   * Publish a DRAFT Safety Inspection to its original active status (CLOSED or IN_PROGRESS)
+   * @param {string|number} id
+   */
+  async publishDraft(id) {
+    const response = await api.post(`safety-inspections/${id}/publish`);
+    return response.data;
+  },
+
+  /**
+   * Delete a safety inspection (Admin/SuperAdmin only, or owner if DRAFT)
    * @param {string|number} id
    * @param {Object} params - { userId, userRole }
    */

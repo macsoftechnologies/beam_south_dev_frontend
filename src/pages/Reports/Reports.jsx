@@ -1600,7 +1600,7 @@ const Reports = () => {
     };
 
     const headers = [
-      "PermitNo", "PermitUnder", "PermitType", "ContractorName", "Sub_Contractor_Name",
+      "PermitNo", "Copied_From", "PermitUnder", "PermitType", "ContractorName", "Sub_Contractor_Name",
       "Building_Name", "Level", "Zone", "Room_Nos", "Type_Of_Activity", "Type_Of_Work",
       "Number_Of_Workers", "Activity", "description_of_activity", "Rams_Number", "HRAs",
       "Start_Time", "End_Time", "Night_Shift", "New_End_Time", "Request_status", "Notes",
@@ -1615,6 +1615,7 @@ const Reports = () => {
 
       const rowData = {
         PermitNo: x.PermitNo || "",
+        Copied_From: x.copied_from_permit_no || x.Copied_From_PermitNo || "",
         PermitUnder: x.permit_under || 'Construction',
         PermitType: x.permit_type || 'Construction',
         ContractorName: x.subContractorName || "",
@@ -1653,7 +1654,7 @@ const Reports = () => {
 
       return headers.map(header => {
         let val = String(rowData[header] ?? "").replace(/"/g, '""');
-        if (header === 'PermitNo') {
+        if (header === 'PermitNo' || (header === 'Copied_From' && val)) {
           val = '\t' + val;
         }
         return `"${val}"`;
@@ -1760,7 +1761,7 @@ const Reports = () => {
     };
 
     const headers = [
-      "PermitNo", "PermitUnder", "PermitType", "ContractorName", "Sub_Contractor_Name",
+      "PermitNo", "Copied_From", "PermitUnder", "PermitType", "ContractorName", "Sub_Contractor_Name",
       "Building_Name", "Level", "Zone", "Room_Nos", "Type_Of_Activity", "Type_Of_Work",
       "Number_Of_Workers", "Activity", "description_of_activity", "Rams_Number", "HRAs",
       "Start_Time", "End_Time", "Night_Shift", "New_End_Time", "Request_status", "Notes",
@@ -1775,6 +1776,7 @@ const Reports = () => {
 
       return {
         PermitNo: x.PermitNo || "",
+        Copied_From: x.copied_from_permit_no || x.Copied_From_PermitNo || "",
         PermitUnder: x.permit_under || 'Construction',
         PermitType: x.permit_type || 'Construction',
         ContractorName: x.subContractorName || "",
@@ -1816,7 +1818,7 @@ const Reports = () => {
       headers,
       ...rowsData.map(row => headers.map(h => {
         const val = row[h];
-        if (h === 'PermitNo') {
+        if (h === 'PermitNo' || h === 'Copied_From') {
           return String(val ?? "");
         }
         return val ?? "";
@@ -1825,16 +1827,18 @@ const Reports = () => {
 
     const ws = XLSX.utils.aoa_to_sheet(wsData);
 
-    const permitNoColIndex = headers.indexOf('PermitNo');
-    if (permitNoColIndex !== -1) {
-      const colLetter = XLSX.utils.encode_col(permitNoColIndex);
-      for (let r = 1; r < wsData.length; r++) {
-        const cellRef = `${colLetter}${r + 1}`;
-        if (ws[cellRef]) {
-          ws[cellRef].t = 's';
+    ['PermitNo', 'Copied_From'].forEach((colName) => {
+      const colIndex = headers.indexOf(colName);
+      if (colIndex !== -1) {
+        const colLetter = XLSX.utils.encode_col(colIndex);
+        for (let r = 1; r < wsData.length; r++) {
+          const cellRef = `${colLetter}${r + 1}`;
+          if (ws[cellRef]) {
+            ws[cellRef].t = 's';
+          }
         }
       }
-    }
+    });
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Permits");
@@ -1851,6 +1855,7 @@ const Reports = () => {
   // ─── Table Configuration ───────────────────────────────────────────────────
   const columns = [
     { header: "Permit number", accessor: "PermitNo" },
+    { header: "Copied From", accessor: "copiedFromCell" },
     { header: "Activity", accessor: "Activity" },
     { header: "Contractor", accessor: "subContractorName" },
     { header: "Sub-Contractor", accessor: "new_sub_contractor" },
@@ -1888,6 +1893,7 @@ const Reports = () => {
 
     return {
       ...item,
+      copiedFromCell: item.copied_from_permit_no || item.Copied_From_PermitNo || "—",
       zone: resolveZoneNameFromRooms(item),
       Working_Date: formatMediumDate(item.Working_Date),
       timeCell: `${item.Start_Time || ""} - ${item.End_Time || ""}`,

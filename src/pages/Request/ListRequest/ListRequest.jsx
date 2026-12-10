@@ -1398,6 +1398,7 @@ const isTodayDate = (dateVal) => {
 
 const ALL_COLUMNS_CONFIG = [
   { id: "PermitNo", label: "Permit Number" },
+  { id: "copiedFromCell", label: "Copied From" },
   { id: "hraCell", label: "HRA'S" },
   { id: "permit_under", label: "Permit Under" },
   { id: "Request_Date", label: "Request Date" },
@@ -3404,6 +3405,7 @@ const getInitialPage = () => {
       style: { width: "40px", textAlign: "center" }
     },
     { header: "Permit Number", accessor: "PermitNo" },
+    { header: "Copied From", accessor: "copiedFromCell" },
     { header: "HRA'S", accessor: "hraCell" },
     { header: "Permit Under", accessor: "permit_under" },
     { header: "Request Date", accessor: "Request_Date" },
@@ -3697,8 +3699,43 @@ const getInitialPage = () => {
         </div>
       );
 
+      const copiedFromPermitNo = row.copied_from_permit_no || row.Copied_From_PermitNo || "";
+      const copiedFromCell = copiedFromPermitNo ? (
+        <a
+          href={`${API_BASE_URL.replace(/\/$/, "")}/requests/permit-design/${copiedFromPermitNo}`}
+          target="_blank"
+          rel="noreferrer"
+          title={`View original permit #${copiedFromPermitNo}`}
+          style={{ color: "#ea580c", fontWeight: 600, textDecoration: "none" }}
+        >
+          #{copiedFromPermitNo}
+        </a>
+      ) : (
+        <span style={{ color: "#64748b" }}>—</span>
+      );
+
+      const permitNoCell =
+        !visibleColumns.includes("copiedFromCell") && copiedFromPermitNo ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+            <span>{row.PermitNo}</span>
+            <a
+              href={`${API_BASE_URL.replace(/\/$/, "")}/requests/permit-design/${copiedFromPermitNo}`}
+              target="_blank"
+              rel="noreferrer"
+              title={`Copied from permit #${copiedFromPermitNo}`}
+              style={{ fontSize: "11px", color: "#ea580c", textDecoration: "none", fontWeight: 500 }}
+            >
+              from #{copiedFromPermitNo}
+            </a>
+          </div>
+        ) : (
+          row.PermitNo
+        );
+
       return {
         ...row,
+        PermitNo: permitNoCell,
+        copiedFromCell,
         _rowClassName: selectedIds.includes(row.id) ? "row-selected" : "",
         checkboxCell: !checkIfHideCheckbox(row) ? (
           <input
@@ -3724,7 +3761,7 @@ const getInitialPage = () => {
         operationsCell
       };
     });
-  }, [requests, selectedIds, contractors, buildingsList, isSubcontractor, canBulkAction, isAdmin, currentUser, isDept, isDept1, isMultiDept, checkIfHideCheckbox, getPermitZoneStatusChangeInfo]);
+  }, [requests, selectedIds, visibleColumns, contractors, buildingsList, isSubcontractor, canBulkAction, isAdmin, currentUser, isDept, isDept1, isMultiDept, checkIfHideCheckbox, getPermitZoneStatusChangeInfo]);
 
   const modalZoneChangeInfo = useMemo(() => {
     if (

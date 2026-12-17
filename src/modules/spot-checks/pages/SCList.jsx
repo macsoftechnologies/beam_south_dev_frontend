@@ -687,28 +687,35 @@ export default function SCList() {
                           {isCompliant ? 'Compliant' : (r.chk3_2 === 'No' ? 'Non-Compliant' : 'Pending')}
                         </span>
                         {r.safetyIssueRef && (
-                          <div style={{ marginTop: '3px' }}>
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                color: '#b91c1c',
-                                background: 'rgba(239, 68, 68, 0.08)',
-                                padding: '1px 5px',
-                                borderRadius: '3px',
-                                fontWeight: 600,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px',
-                                cursor: 'pointer'
-                              }}
-                              title="View Safety Observation Details"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigate(`/safety-observations/details/${r.safetyIssueRef}`);
-                              }}
-                            >
-                              <i className="ti ti-eye" style={{ fontSize: '10px' }}></i> {r.safetyIssueRef}
-                            </span>
+                          <div style={{ marginTop: '3px', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                            {String(r.safetyIssueRef)
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                              .map((ref) => (
+                                <span
+                                  key={ref}
+                                  style={{
+                                    fontSize: '11px',
+                                    color: '#b91c1c',
+                                    background: 'rgba(239, 68, 68, 0.08)',
+                                    padding: '1px 5px',
+                                    borderRadius: '3px',
+                                    fontWeight: 600,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    cursor: 'pointer'
+                                  }}
+                                  title={`View Safety Observation ${ref}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    navigate(`/safety-observations/details/${ref}`);
+                                  }}
+                                >
+                                  <i className="ti ti-eye" style={{ fontSize: '10px' }}></i> {ref}
+                                </span>
+                              ))}
                           </div>
                         )}
                       </td>

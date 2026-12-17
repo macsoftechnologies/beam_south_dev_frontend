@@ -231,11 +231,16 @@ function SOList() {
         const newTotal = Math.max(0, prev.total - 1);
         const newPos = deletingObs.observationType === "POSITIVE" ? Math.max(0, prev.positive - 1) : prev.positive;
         const newNeeds = deletingObs.observationType === "NEEDS_ATTENTION" ? Math.max(0, prev.needsAttention - 1) : prev.needsAttention;
+        const isDeletedClosed = String(deletingObs.status || "").toUpperCase() === "CLOSED";
+        const newNeedsOpen = deletingObs.observationType === "NEEDS_ATTENTION" && !isDeletedClosed ? Math.max(0, (prev.needsAttentionOpen || 0) - 1) : (prev.needsAttentionOpen || 0);
+        const newNeedsClosed = deletingObs.observationType === "NEEDS_ATTENTION" && isDeletedClosed ? Math.max(0, (prev.needsAttentionClosed || 0) - 1) : (prev.needsAttentionClosed || 0);
         const newActive = (deletingObs.status === "ASSIGNED" || deletingObs.status === "ACCEPTED") ? Math.max(0, prev.activeAssigned - 1) : prev.activeAssigned;
         return {
           total: newTotal,
           positive: newPos,
           needsAttention: newNeeds,
+          needsAttentionOpen: newNeedsOpen,
+          needsAttentionClosed: newNeedsClosed,
           activeAssigned: newActive,
           positiveRatio: (newPos + newNeeds) > 0 ? Math.round((newPos / (newPos + newNeeds)) * 100) : 0,
         };
@@ -280,6 +285,8 @@ function SOList() {
     total: 0,
     positive: 0,
     needsAttention: 0,
+    needsAttentionOpen: 0,
+    needsAttentionClosed: 0,
     positiveRatio: 0,
     activeAssigned: 0,
   });
@@ -294,19 +301,25 @@ function SOList() {
       } else {
         if (isDepartment) statsParams.userRole = "DEPARTMENT";
       }
-      if (filterContractor) statsParams.contractor = filterContractor;
-      if (filterLocation) statsParams.building = filterLocation;
+      if (filterContractor.length === 1) statsParams.contractor = filterContractor[0];
+      else if (filterContractor.length > 1) statsParams.contractor = filterContractor.join(",");
+      if (filterLocation.length === 1) statsParams.building = filterLocation[0];
+      else if (filterLocation.length > 1) statsParams.building = filterLocation.join(",");
       const s = await observationService.getObservationStats(statsParams);
       if (s) {
         const total = s.total || 0;
         const positive = s.safe || 0;
         const needsAttention = s.unsafe || 0;
+        const needsAttentionOpen = s.needsAttentionOpen !== undefined ? s.needsAttentionOpen : needsAttention;
+        const needsAttentionClosed = s.needsAttentionClosed !== undefined ? s.needsAttentionClosed : 0;
         const positiveRatio = s.positiveRatio !== undefined ? s.positiveRatio : ((positive + needsAttention) > 0 ? Math.round((positive / (positive + needsAttention)) * 100) : 0);
         const activeAssigned = s.activeAssigned !== undefined ? s.activeAssigned : 0;
         setOverallStats({
           total,
           positive,
           needsAttention,
+          needsAttentionOpen,
+          needsAttentionClosed,
           positiveRatio,
           activeAssigned,
         });
@@ -382,13 +395,18 @@ function SOList() {
         setTotalCount(res.length);
         setTotalPages(1);
         const pos = res.filter((o) => o.observationType === "POSITIVE").length;
-        const needs = res.filter((o) => o.observationType === "NEEDS_ATTENTION").length;
+        const needsList = res.filter((o) => o.observationType === "NEEDS_ATTENTION");
+        const needs = needsList.length;
+        const needsClosed = needsList.filter((o) => String(o.status || "").toUpperCase() === "CLOSED").length;
+        const needsOpen = needs - needsClosed;
         const ratio = (pos + needs) > 0 ? Math.round((pos / (pos + needs)) * 100) : 0;
         const active = res.filter((o) => o.status === "ASSIGNED" || o.status === "ACCEPTED").length;
         setOverallStats({
           total: res.length,
           positive: pos,
           needsAttention: needs,
+          needsAttentionOpen: needsOpen,
+          needsAttentionClosed: needsClosed,
           positiveRatio: ratio,
           activeAssigned: active,
         });
@@ -396,7 +414,7 @@ function SOList() {
         setObservations([]);
         setTotalCount(0);
         setTotalPages(1);
-        setOverallStats({ total: 0, positive: 0, needsAttention: 0, positiveRatio: 0, activeAssigned: 0 });
+        setOverallStats({ total: 0, positive: 0, needsAttention: 0, needsAttentionOpen: 0, needsAttentionClosed: 0, positiveRatio: 0, activeAssigned: 0 });
       }
     } catch (err) {
       console.error("Failed to load observations:", err);
@@ -533,6 +551,14 @@ function SOList() {
           </div>
           <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)" }}>Needs Attention</div>
           <div style={{ fontSize: 27, fontWeight: 700, marginTop: 6, color: "#E32B50" }}>{overallStats.needsAttention}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, fontSize: 11.5, fontWeight: 600 }}>
+            <span style={{ color: "#E32B50", background: "rgba(227, 43, 80, 0.08)", padding: "2px 7px", borderRadius: 4 }}>
+              Opened: {overallStats.needsAttentionOpen ?? 0}
+            </span>
+            <span style={{ color: "#2D7A4F", background: "rgba(45, 122, 79, 0.1)", padding: "2px 7px", borderRadius: 4 }}>
+              Closed: {overallStats.needsAttentionClosed ?? 0}
+            </span>
+          </div>
         </div>
 
         <div style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: 10, padding: "15px 16px", position: "relative" }}>
@@ -561,17 +587,27 @@ function SOList() {
           className="mod-form-input"
           placeholder="Search number, subject, category..."
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
+          onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
           style={{ flex: 1, minWidth: 200 }}
         />
 
-        <select className="mod-form-select" value={filterType} onChange={(e) => setFilterType(e.target.value)} style={{ flex: "1 1 140px" }}>
+        <select
+          className="mod-form-select"
+          value={filterType.length === 1 ? filterType[0] : ""}
+          onChange={(e) => { setFilterType(e.target.value ? [e.target.value] : []); setCurrentPage(1); }}
+          style={{ flex: "1 1 140px" }}
+        >
           <option value="">All Types</option>
           <option value="POSITIVE">Positive</option>
           <option value="NEEDS_ATTENTION">Needs Attention</option>
         </select>
 
-        <select className="mod-form-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ flex: "1 1 140px" }}>
+        <select
+          className="mod-form-select"
+          value={filterStatus.length === 1 ? filterStatus[0] : ""}
+          onChange={(e) => { setFilterStatus(e.target.value ? [e.target.value] : []); setCurrentPage(1); }}
+          style={{ flex: "1 1 140px" }}
+        >
           <option value="">All Statuses</option>
           <option value="OPEN">Open</option>
           <option value="ASSIGNED">Assigned</option>
@@ -582,7 +618,12 @@ function SOList() {
           <option value="ESCALATED">Escalated</option>
         </select>
 
-        <select className="mod-form-select" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} style={{ flex: "1 1 160px" }}>
+        <select
+          className="mod-form-select"
+          value={filterCategory.length === 1 ? filterCategory[0] : ""}
+          onChange={(e) => { setFilterCategory(e.target.value ? [e.target.value] : []); setCurrentPage(1); }}
+          style={{ flex: "1 1 160px" }}
+        >
           <option value="">All Categories</option>
           {SAFETY_CATEGORIES.map((c) => (
             <option key={c} value={c}>
@@ -592,7 +633,12 @@ function SOList() {
         </select>
 
         {!isContractor && (
-          <select className="mod-form-select" value={filterContractor} onChange={(e) => setFilterContractor(e.target.value)} style={{ flex: "1 1 140px" }}>
+          <select
+            className="mod-form-select"
+            value={filterContractor.length === 1 ? filterContractor[0] : ""}
+            onChange={(e) => { setFilterContractor(e.target.value ? [e.target.value] : []); setCurrentPage(1); }}
+            style={{ flex: "1 1 140px" }}
+          >
             <option value="">All Contractors</option>
             {uniqueContractors.map((c) => (
               <option key={c} value={c}>
@@ -602,7 +648,12 @@ function SOList() {
           </select>
         )}
 
-        <select className="mod-form-select" value={filterLocation} onChange={(e) => setFilterLocation(e.target.value)} style={{ flex: "1 1 140px" }}>
+        <select
+          className="mod-form-select"
+          value={filterLocation.length === 1 ? filterLocation[0] : ""}
+          onChange={(e) => { setFilterLocation(e.target.value ? [e.target.value] : []); setCurrentPage(1); }}
+          style={{ flex: "1 1 140px" }}
+        >
           <option value="">All Locations</option>
           {uniqueLocations.map((l) => (
             <option key={l} value={l}>
@@ -611,7 +662,7 @@ function SOList() {
           ))}
         </select>
 
-        {(searchTerm || filterType || filterCategory || filterContractor || filterLocation || filterStatus) && (
+        {(searchTerm || filterType.length > 0 || filterCategory.length > 0 || filterContractor.length > 0 || filterLocation.length > 0 || filterStatus.length > 0 || filterRisk.length > 0) && (
           <button
             type="button"
             className="mod-btn-outline"

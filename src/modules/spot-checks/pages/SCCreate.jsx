@@ -147,6 +147,7 @@ export default function SCCreate() {
   const [showBriefingTimePicker, setShowBriefingTimePicker] = useState(false);
   const [tempBriefingTime, setTempBriefingTime] = useState("");
   const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [existingSoInput, setExistingSoInput] = useState("");
 
   const currentUser = React.useMemo(() => {
     try {
@@ -217,7 +218,7 @@ export default function SCCreate() {
 
     // PTW
     highRiskActivities: [],
-    ifHotWork: "High Risk - Open Flame",
+    ifHotWork: "",
     chk1_2: "", chk1_3: "", chk1_4: "", chk1_5: "", chk1_6: "", chk1_7: "", chk1_8: "",
 
     // Communication
@@ -552,12 +553,23 @@ export default function SCCreate() {
       const sanitizeDateVal = (d) => (!d || typeof d !== 'string' || d.trim() === '' ? null : d.trim());
 
       // Safety observation is linked manually by the user — no auto-creation
-      const finalSafetyIssueRef = form.safetyIssueRef || "";
+      const parseRefs = (val) =>
+        String(val || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .filter((s, i, arr) => arr.indexOf(s) === i);
+      const combinedSoRefs = parseRefs(
+        [form.safetyIssueRef, existingSoInput].filter(Boolean).join(",")
+      );
+      const finalSafetyIssueRef = combinedSoRefs.join(", ");
 
       const payload = {
         ...form,
+        ifHotWork: (form.highRiskActivities || []).includes("Hot work") ? (form.ifHotWork || "") : "",
         projectName: defaultProj,
-        safetyIssueRef: finalSafetyIssueRef || form.safetyIssueRef,
+        safetyIssueRef: finalSafetyIssueRef,
+        safetyIssueCreated: finalSafetyIssueRef ? (form.safetyIssueCreated || "Yes") : form.safetyIssueCreated,
         date: getDenmarkTodayDate(),
         briefingDate: form.chk2_1 === "Yes" ? sanitizeDateVal(form.briefingDate) : null,
         briefingTime: form.chk2_1 === "Yes" ? (form.briefingTime || "") : "",
@@ -1072,81 +1084,93 @@ export default function SCCreate() {
             </div>
           </div>
 
-          {form.chk3_2 === "No" && (
-            <div className="sc-section-body" style={{ paddingTop: "14px", paddingBottom: "16px", borderBottom: "1px solid var(--border-color)" }}>
-              <div>
-                {form.safetyIssueRef ? (
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", background: "rgba(16, 185, 129, 0.08)", border: "1px solid rgba(16, 185, 129, 0.3)", borderRadius: "6px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <i className="ti ti-circle-check" style={{ color: "#059669", fontSize: "20px" }}></i>
-                      <div>
-                        <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-main)", display: "flex", alignItems: "center", gap: "8px" }}>
-                          <span>Attached Safety Observation:</span>
-                          <span className="sc-badge sc-badge-danger" style={{ fontWeight: 700, fontSize: "12px" }}>{form.safetyIssueRef}</span>
+          {form.chk3_2 === "No" && (() => {
+            const attachedSoRefs = String(form.safetyIssueRef || "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .filter((s, i, arr) => arr.indexOf(s) === i);
+
+            const handleAddExistingSo = () => {
+              const newRefs = String(existingSoInput || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (newRefs.length === 0) return;
+              const merged = Array.from(new Set([...attachedSoRefs, ...newRefs]));
+              setForm((prev) => ({
+                ...prev,
+                safetyIssueRef: merged.join(", "),
+                safetyIssueCreated: prev.safetyIssueCreated || "Yes",
+              }));
+              setExistingSoInput("");
+            };
+
+            return (
+              <div className="sc-section-body" style={{ paddingTop: "14px", paddingBottom: "16px", borderBottom: "1px solid var(--border-color)" }}>
+                {attachedSoRefs.length > 0 && (
+                  <div style={{ padding: "12px 16px", background: "rgba(16, 185, 129, 0.08)", border: "1px solid rgba(16, 185, 129, 0.3)", borderRadius: "6px", marginBottom: "12px" }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                      <i className="ti ti-circle-check" style={{ color: "#059669", fontSize: "20px", marginTop: "2px" }}></i>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-main)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <span>Attached Safety Observation{attachedSoRefs.length > 1 ? "s" : ""} ({attachedSoRefs.length}):</span>
+                          {attachedSoRefs.map((ref) => (
+                            <span key={ref} className="sc-badge sc-badge-danger" style={{ fontWeight: 700, fontSize: "12px" }}>{ref}</span>
+                          ))}
                           <span style={{ fontSize: "11px", color: "#b91c1c", background: "rgba(239, 68, 68, 0.1)", padding: "2px 6px", borderRadius: "4px", fontWeight: 600 }}>Needs Attention</span>
                         </div>
-                        <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "2px" }}>
-                          A Safety Observation has been linked to this non-compliant spot check.
+                        <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "4px" }}>
+                          {attachedSoRefs.length > 1
+                            ? "All listed Safety Observations are linked to this non-compliant spot check."
+                            : "A Safety Observation has been linked to this non-compliant spot check."}
                         </div>
                       </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <button
-                        type="button"
-                        className="mod-btn-outline"
-                        style={{ padding: "4px 10px", fontSize: "11px", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                        onClick={() => setShowSafetyModal(true)}
-                      >
-                        <i className="ti ti-edit"></i> Edit Observation
-                      </button>
-                      <button
-                        type="button"
-                        style={{ background: "none", border: "1px solid var(--border-color)", borderRadius: "4px", cursor: "pointer", color: "#ef4444", fontSize: 11, padding: "4px 8px", display: "inline-flex", alignItems: "center", gap: 3 }}
-                        title="Clear linked SO"
-                        onClick={() => setForm(prev => ({ ...prev, safetyIssueRef: "", safetyIssueCreated: "" }))}
-                      >
-                        <i className="ti ti-x"></i> Unlink
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", background: "rgba(239, 68, 68, 0.06)", border: "1px dashed rgba(239, 68, 68, 0.4)", borderRadius: "6px", marginBottom: "12px", gap: 12, flexWrap: "wrap" }}>
-                      <div>
-                        <div style={{ fontSize: "12.5px", fontWeight: 600, color: "#b91c1c", display: "flex", alignItems: "center", gap: "6px" }}>
-                          <i className="ti ti-alert-triangle"></i> Safety Observation Required (Needs Attention)
-                        </div>
-                        <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "2px" }}>
-                          Activity is non-compliant. Create a Safety Observation with "Needs Attention" or enter an existing SO number below.
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="mod-btn-primary"
-                        style={{ padding: "6px 14px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}
-                        onClick={() => setShowSafetyModal(true)}
-                      >
-                        <i className="ti ti-plus"></i> Create &amp; Attach SO
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                      <label className="sc-form-label" style={{ marginBottom: 0, whiteSpace: "nowrap" }}>
-                        Or link existing SO:
-                      </label>
-                      <input
-                        className="sc-form-input"
-                        name="safetyIssueRef"
-                        value={form.safetyIssueRef}
-                        onChange={handleChange}
-                        placeholder="e.g. SO-2026-0042"
-                        style={{ maxWidth: "240px" }}
-                      />
                     </div>
                   </div>
                 )}
+
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", background: "rgba(239, 68, 68, 0.06)", border: "1px dashed rgba(239, 68, 68, 0.4)", borderRadius: "6px", marginBottom: "12px", gap: 12, flexWrap: "wrap" }}>
+                    <div>
+                      <div style={{ fontSize: "12.5px", fontWeight: 600, color: "#b91c1c", display: "flex", alignItems: "center", gap: "6px" }}>
+                        <i className="ti ti-alert-triangle"></i> Safety Observation {attachedSoRefs.length > 0 ? "(Add More if Needed)" : "Required (Needs Attention)"}
+                      </div>
+                      <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "2px" }}>
+                        Activity is non-compliant. Create one or more Safety Observations with "Needs Attention" or link existing SO numbers below.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="mod-btn-primary"
+                      style={{ padding: "6px 14px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}
+                      onClick={() => setShowSafetyModal(true)}
+                    >
+                      <i className="ti ti-plus"></i> {attachedSoRefs.length > 0 ? "Create & Attach Another SO" : "Create & Attach SO"}
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <label className="sc-form-label" style={{ marginBottom: 0, whiteSpace: "nowrap" }}>
+                      {attachedSoRefs.length > 0 ? "Link another existing SO:" : "Or link existing SO:"}
+                    </label>
+                    <input
+                      className="sc-form-input"
+                      value={existingSoInput}
+                      onChange={(e) => setExistingSoInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddExistingSo();
+                        }
+                      }}
+                      placeholder="e.g. SO-2026-0042"
+                      style={{ maxWidth: "240px" }}
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="sc-section-subhead">
             Findings / comments
@@ -1379,12 +1403,26 @@ export default function SCCreate() {
           }}
           onObservationCreated={(createdObs) => {
             const obsNum = createdObs?.observationNumber || (createdObs?.id ? `SO-${createdObs.id}` : 'SO');
-            setForm(prev => ({
-              ...prev,
-              safetyIssueCreated: "No",
-              safetyIssueRef: obsNum,
-              safetyIssueClientOfflineId: createdObs?.clientOfflineId || ""
-            }));
+            setForm(prev => {
+              const existingRefs = String(prev.safetyIssueRef || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const nextRefs = Array.from(new Set([...existingRefs, obsNum]));
+              const existingOfflineIds = String(prev.safetyIssueClientOfflineId || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const nextOfflineIds = createdObs?.clientOfflineId
+                ? Array.from(new Set([...existingOfflineIds, createdObs.clientOfflineId]))
+                : existingOfflineIds;
+              return {
+                ...prev,
+                safetyIssueCreated: "Yes",
+                safetyIssueRef: nextRefs.join(", "),
+                safetyIssueClientOfflineId: nextOfflineIds.join(", "),
+              };
+            });
             setShowSafetyModal(false);
             showSuccess(`Safety Observation ${obsNum} created and linked to this Spot Check!`);
           }}

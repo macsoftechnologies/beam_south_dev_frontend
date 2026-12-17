@@ -348,29 +348,41 @@ export default function SCView() {
               </div>
               <div className="sc-meta-item">
                 <span className="sc-meta-label">Safety Issue Created:</span>
-                <span className="sc-meta-value">
-                  {spotCheck.safetyIssueCreated === 'Yes' ? (
-                    <span
-                      className="sc-badge sc-badge-danger"
-                      style={{
-                        cursor: !isPublicReadOnly && spotCheck.safetyIssueRef ? "pointer" : "default",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4
-                      }}
-                      title={!isPublicReadOnly && spotCheck.safetyIssueRef ? "View Safety Observation Details" : ""}
-                      onClick={() => {
-                        if (!isPublicReadOnly && spotCheck.safetyIssueRef) {
-                          navigate(`/safety-observations/details/${spotCheck.safetyIssueRef}`);
-                        }
-                      }}
-                    >
-                      Yes ({spotCheck.safetyIssueRef || "Logged"})
-                      {!isPublicReadOnly && spotCheck.safetyIssueRef && <i className="ti ti-external-link" style={{ fontSize: 10 }}></i>}
-                    </span>
-                  ) : (
-                    <span className="sc-badge sc-badge-neutral">No</span>
-                  )}
+                <span className="sc-meta-value" style={{ display: "inline-flex", flexWrap: "wrap", gap: 4 }}>
+                  {(() => {
+                    const soRefs = String(spotCheck.safetyIssueRef || "")
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    if (spotCheck.safetyIssueCreated === 'Yes' || soRefs.length > 0) {
+                      return soRefs.length > 0 ? (
+                        soRefs.map((ref) => (
+                          <span
+                            key={ref}
+                            className="sc-badge sc-badge-danger"
+                            style={{
+                              cursor: !isPublicReadOnly ? "pointer" : "default",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4
+                            }}
+                            title={!isPublicReadOnly ? `View Safety Observation ${ref}` : ""}
+                            onClick={() => {
+                              if (!isPublicReadOnly) {
+                                navigate(`/safety-observations/details/${ref}`);
+                              }
+                            }}
+                          >
+                            Yes ({ref})
+                            {!isPublicReadOnly && <i className="ti ti-external-link" style={{ fontSize: 10 }}></i>}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="sc-badge sc-badge-danger">Yes (Logged)</span>
+                      );
+                    }
+                    return <span className="sc-badge sc-badge-neutral">No</span>;
+                  })()}
                 </span>
               </div>
               <div className="sc-meta-item">
@@ -455,7 +467,7 @@ export default function SCView() {
               </div>
             </div>
 
-            {spotCheck.ifHotWork && (
+            {highRiskList.some(act => String(act).toLowerCase().trim() === "hot work") && spotCheck.ifHotWork && (
               <div style={{ padding: "10px 14px", background: "rgba(239, 68, 68, 0.08)", borderRadius: "6px", border: "1px solid rgba(239, 68, 68, 0.2)" }}>
                 <span style={{ fontWeight: 600, color: "#dc2626", fontSize: 12.5, display: "flex", alignItems: "center", gap: 6 }}>
                   <i className="ti ti-flame"></i> Hot Work Classification:
@@ -614,36 +626,47 @@ export default function SCView() {
                   <div className="sc-meta-item" style={{ gridColumn: "span 2" }}>
                     <span className="sc-meta-label">Safety issue / SPOT ref:</span>
                     <span className="sc-meta-value">
-                      {spotCheck.safetyIssueRef ? (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <span
-                            className="sc-badge sc-badge-danger"
-                            style={{
-                              fontWeight: 600,
-                              cursor: !isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO") ? "pointer" : "default",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 4
-                            }}
-                            title={!isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO") ? "View Safety Observation Details" : ""}
-                            onClick={() => {
-                              if (!isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO")) {
-                                navigate(`/safety-observations/details/${spotCheck.safetyIssueRef}`);
-                              }
-                            }}
-                          >
-                            {spotCheck.safetyIssueRef}
-                            {!isPublicReadOnly && spotCheck.safetyIssueRef.startsWith("SO") && (
-                              <i className="ti ti-external-link" style={{ fontSize: 11 }}></i>
-                            )}
+                      {(() => {
+                        const soRefs = String(spotCheck.safetyIssueRef || "")
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                        if (soRefs.length === 0) return "N/A";
+                        return (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            {soRefs.map((ref) => {
+                              const isSo = ref.toUpperCase().startsWith("SO");
+                              return (
+                                <span
+                                  key={ref}
+                                  className="sc-badge sc-badge-danger"
+                                  style={{
+                                    fontWeight: 600,
+                                    cursor: !isPublicReadOnly && isSo ? "pointer" : "default",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4
+                                  }}
+                                  title={!isPublicReadOnly && isSo ? `View Safety Observation ${ref}` : ""}
+                                  onClick={() => {
+                                    if (!isPublicReadOnly && isSo) {
+                                      navigate(`/safety-observations/details/${ref}`);
+                                    }
+                                  }}
+                                >
+                                  {ref}
+                                  {!isPublicReadOnly && isSo && (
+                                    <i className="ti ti-external-link" style={{ fontSize: 11 }}></i>
+                                  )}
+                                </span>
+                              );
+                            })}
+                            <span style={{ fontSize: 11, color: "#b91c1c", fontWeight: 600, background: "rgba(239, 68, 68, 0.08)", padding: "2px 6px", borderRadius: "4px" }}>
+                              Needs Attention
+                            </span>
                           </span>
-                          <span style={{ fontSize: 11, color: "#b91c1c", fontWeight: 600, background: "rgba(239, 68, 68, 0.08)", padding: "2px 6px", borderRadius: "4px" }}>
-                            Needs Attention
-                          </span>
-                        </span>
-                      ) : (
-                        "N/A"
-                      )}
+                        );
+                      })()}
                     </span>
                   </div>
                 </div>

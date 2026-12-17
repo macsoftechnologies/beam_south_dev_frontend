@@ -61,9 +61,13 @@ function SODetails() {
 
   const [showResolveModal, setShowResolveModal] = useState(false);
   const [resolutionNotes, setResolutionNotes] = useState("");
+  const [resolvePhotoFiles, setResolvePhotoFiles] = useState([]);
+  const [resolvePhotoPreviews, setResolvePhotoPreviews] = useState([]);
 
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [closureComments, setClosureComments] = useState("");
+  const [closePhotoFiles, setClosePhotoFiles] = useState([]);
+  const [closePhotoPreviews, setClosePhotoPreviews] = useState([]);
 
   const [showEscalate, setShowEscalate] = useState(false);
   const [escForm, setEscForm] = useState({ actual: 1, potential: 4, reason: "" });
@@ -289,14 +293,19 @@ function SODetails() {
       formData.append("resolutionNotes", resolutionNotes);
       formData.append("resolvedByUserName", currentUser.username || currentUser.name || "Contractor User");
       if (currentUser.id) formData.append("resolvedByUserId", currentUser.id);
+      resolvePhotoFiles.forEach((file) => {
+        formData.append("resolutionPhotos", file);
+      });
 
       const targetId = data?.observation?.id || id;
       await observationService.resolveObservation(targetId, formData);
       setShowResolveModal(false);
       setResolutionNotes("");
+      setResolvePhotoFiles([]);
+      setResolvePhotoPreviews([]);
       fetchDetails();
     } catch (err) {
-      alert(err.response?.data?.message || "Failed to resolve observation.");
+      showError(extractApiErrorMessage(err, "Failed to resolve observation."));
     } finally {
       setActionSubmitting(false);
     }
@@ -310,17 +319,24 @@ function SODetails() {
     try {
       setActionSubmitting(true);
       const targetId = data?.observation?.id || id;
-      await observationService.closeObservation(targetId, {
-        closedBy: currentUser.username || currentUser.name || "Department Lead",
-        closedByUserId: currentUser.id,
-        closedByUserRole: rawRole || (isAdmin ? "ADMIN" : "DEPARTMENT"),
-        userRole: rawRole || (isAdmin ? "ADMIN" : "DEPARTMENT"),
-        closureComments: closureComments || "Observation verified and closed on site.",
+      const formData = new FormData();
+      formData.append("closedBy", currentUser.username || currentUser.name || "Department Lead");
+      if (currentUser.id) formData.append("closedByUserId", currentUser.id);
+      formData.append("closedByUserRole", rawRole || (isAdmin ? "ADMIN" : "DEPARTMENT"));
+      formData.append("userRole", rawRole || (isAdmin ? "ADMIN" : "DEPARTMENT"));
+      formData.append("closureComments", closureComments || "Observation verified and closed on site.");
+      closePhotoFiles.forEach((file) => {
+        formData.append("closurePhotos", file);
       });
+
+      await observationService.closeObservation(targetId, formData);
       setShowCloseModal(false);
+      setClosureComments("");
+      setClosePhotoFiles([]);
+      setClosePhotoPreviews([]);
       fetchDetails();
     } catch (err) {
-      alert(err.response?.data?.message || "Failed to close observation.");
+      showError(extractApiErrorMessage(err, "Failed to close observation."));
     } finally {
       setActionSubmitting(false);
     }
@@ -1177,7 +1193,7 @@ function SODetails() {
       {/* Contractor Resolve Modal */}
       {showResolveModal && (
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(15,23,42,0.6)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ background: "#fff", width: 480, borderRadius: 12, padding: 24 }}>
+          <div style={{ background: "#fff", width: 480, maxWidth: "94vw", borderRadius: 12, padding: 24, maxHeight: "90vh", overflowY: "auto" }}>
             <h3 style={{ margin: "0 0 16px", color: "#2D7A4F" }}>Submit Observation Resolution</h3>
             <div className="mod-form-group">
               <label className="mod-form-label">
@@ -1190,6 +1206,51 @@ function SODetails() {
                 onChange={(e) => setResolutionNotes(e.target.value)}
                 placeholder="Detail what action was taken to resolve the observation..."
               ></textarea>
+            </div>
+            <div className="mod-form-group" style={{ marginTop: 14 }}>
+              <label className="mod-form-label">Attach Resolution Photos (Optional — Max 10 files, up to 20 MB per file)</label>
+              <input
+                type="file"
+                multiple
+                accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv"
+                style={{ fontSize: 13 }}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files || []);
+                  const { valid, errorMessage } = validateUploadFiles(files, {
+                    existingCount: resolvePhotoFiles.length,
+                    maxFiles: 10,
+                    maxFileSizeMB: 20,
+                    label: "Safety Observation resolution attachments",
+                  });
+                  if (!valid) {
+                    showError(errorMessage);
+                    e.target.value = "";
+                    return;
+                  }
+                  setResolvePhotoFiles((prev) => [...prev, ...files]);
+                  setResolvePhotoPreviews((prev) => [...prev, ...files.map((f) => URL.createObjectURL(f))]);
+                  e.target.value = "";
+                }}
+              />
+              {resolvePhotoPreviews.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                  {resolvePhotoPreviews.map((src, idx) => (
+                    <div key={idx} style={{ position: "relative", width: 54, height: 54, borderRadius: 6, overflow: "hidden", border: "1px solid var(--border-color)" }}>
+                      <img src={src} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResolvePhotoFiles((prev) => prev.filter((_, i) => i !== idx));
+                          setResolvePhotoPreviews((prev) => prev.filter((_, i) => i !== idx));
+                        }}
+                        style={{ position: "absolute", top: 2, right: 2, width: 16, height: 16, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", fontSize: 10, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
               <button className="mod-btn-outline" onClick={() => setShowResolveModal(false)}>
@@ -1206,7 +1267,7 @@ function SODetails() {
       {/* Department & Admin Close Modal */}
       {showCloseModal && (
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(15,23,42,0.6)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ background: "#fff", width: 480, borderRadius: 12, padding: 24 }}>
+          <div style={{ background: "#fff", width: 480, maxWidth: "94vw", borderRadius: 12, padding: 24, maxHeight: "90vh", overflowY: "auto" }}>
             <h3 style={{ margin: "0 0 16px", color: "var(--nne-brand-blue)" }}>Observation Closeout & Sign-Off</h3>
             <div className="mod-form-group">
               <label className="mod-form-label">Closure Comments</label>
@@ -1217,6 +1278,51 @@ function SODetails() {
                 onChange={(e) => setClosureComments(e.target.value)}
                 placeholder="Verified corrective action on site..."
               ></textarea>
+            </div>
+            <div className="mod-form-group" style={{ marginTop: 14 }}>
+              <label className="mod-form-label">Attach Closure Photos (Optional — Max 10 files, up to 20 MB per file)</label>
+              <input
+                type="file"
+                multiple
+                accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv"
+                style={{ fontSize: 13 }}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files || []);
+                  const { valid, errorMessage } = validateUploadFiles(files, {
+                    existingCount: closePhotoFiles.length,
+                    maxFiles: 10,
+                    maxFileSizeMB: 20,
+                    label: "Safety Observation closure attachments",
+                  });
+                  if (!valid) {
+                    showError(errorMessage);
+                    e.target.value = "";
+                    return;
+                  }
+                  setClosePhotoFiles((prev) => [...prev, ...files]);
+                  setClosePhotoPreviews((prev) => [...prev, ...files.map((f) => URL.createObjectURL(f))]);
+                  e.target.value = "";
+                }}
+              />
+              {closePhotoPreviews.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                  {closePhotoPreviews.map((src, idx) => (
+                    <div key={idx} style={{ position: "relative", width: 54, height: 54, borderRadius: 6, overflow: "hidden", border: "1px solid var(--border-color)" }}>
+                      <img src={src} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClosePhotoFiles((prev) => prev.filter((_, i) => i !== idx));
+                          setClosePhotoPreviews((prev) => prev.filter((_, i) => i !== idx));
+                        }}
+                        style={{ position: "absolute", top: 2, right: 2, width: 16, height: 16, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", fontSize: 10, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
               <button className="mod-btn-outline" onClick={() => setShowCloseModal(false)}>

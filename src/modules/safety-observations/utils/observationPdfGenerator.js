@@ -117,9 +117,11 @@ export async function generateObservationClientPdf(data, fileName = "Safety_Obse
 
   const rawPhotos = parseArray(obs.photos);
   const rawResolutionPhotos = parseArray(obs.resolutionPhotos);
+  const rawClosurePhotos = parseArray(obs.closurePhotos);
 
   const photos = (await Promise.all(rawPhotos.map((p) => toBase64(resolvePhotoUrl(p), 600)))).filter(Boolean);
   const resolutionPhotos = (await Promise.all(rawResolutionPhotos.map((p) => toBase64(resolvePhotoUrl(p), 600)))).filter(Boolean);
+  const closurePhotos = (await Promise.all(rawClosurePhotos.map((p) => toBase64(resolvePhotoUrl(p), 600)))).filter(Boolean);
   const closureSignature = obs.closureSignature ? await toBase64(resolvePhotoUrl(obs.closureSignature), 400) : "";
   let locationMapImage = obs.locationMapImage ? await toBase64(resolveLocationMapUrl(obs.locationMapImage, API_BASE_URL), 1200) : "";
   if (!locationMapImage) {
@@ -374,6 +376,15 @@ export async function generateObservationClientPdf(data, fileName = "Safety_Obse
           <td style="background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0;">Closure Verification Comments</td>
           <td colspan="3" style="padding: 5px 8px; border: 1px solid #e2e8f0;">${finalClosureComments}</td>
         </tr>
+        ${closurePhotos && closurePhotos.length > 0 ? `
+        <tr>
+          <td style="background: #f8fafc; font-weight: 600; color: #475569; padding: 5px 8px; border: 1px solid #e2e8f0; vertical-align: top;">Closure Evidence Photographs (${closurePhotos.length})</td>
+          <td colspan="3" style="padding: 6px 8px; border: 1px solid #e2e8f0;">
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              ${closurePhotos.map(p => `<img src="${p}" style="width: 100px; height: 75px; object-fit: cover; border-radius: 4px; border: 1px solid #cbd5e1;" />`).join("")}
+            </div>
+          </td>
+        </tr>` : ''}
       </table>
     </div>
 

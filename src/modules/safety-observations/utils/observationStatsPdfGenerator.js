@@ -272,27 +272,42 @@ export async function generateObservationStatsPdf({ agg, filters, contractorStat
   // Type Breakdown box (left side of this section)
   const typeTotal = (agg?.safe || 0) + (agg?.unsafe || 0);
   const safePct = typeTotal > 0 ? Math.round(((agg?.safe || 0) / typeTotal) * 100) : 0;
+  const needsTotal = agg?.unsafe || 0;
+  const needsOpenCount = agg?.needsAttentionOpen !== undefined ? agg.needsAttentionOpen : needsTotal;
+  const needsClosedCount = agg?.needsAttentionClosed !== undefined ? agg.needsAttentionClosed : 0;
+  const needsOpenPct = typeTotal > 0 ? Math.round((needsOpenCount / typeTotal) * 100) : 0;
+  const needsClosedPct = typeTotal > 0 ? Math.round((needsClosedCount / typeTotal) * 100) : 0;
   const typeBoxW = 42;
 
   // Positive tile
   doc.setFillColor(232, 245, 238);
-  doc.roundedRect(margin, y, typeBoxW, 13, 2, 2, 'F');
+  doc.roundedRect(margin, y, typeBoxW, 9.5, 2, 2, 'F');
   doc.setFillColor(...hexToRgb(ACCENT_GREEN));
-  doc.rect(margin, y, 3, 13, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...hexToRgb(ACCENT_GREEN));
-  doc.text(String(agg?.safe || 0), margin + typeBoxW / 2, y + 7, { align: 'center' });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(5.5); doc.setTextColor(...hexToRgb(TEXT_MUTED));
-  doc.text('POSITIVE (' + safePct + '%)', margin + typeBoxW / 2, y + 11, { align: 'center' });
+  doc.rect(margin, y, 3, 9.5, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...hexToRgb(ACCENT_GREEN));
+  doc.text(String(agg?.safe || 0), margin + typeBoxW / 2, y + 5, { align: 'center' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(5); doc.setTextColor(...hexToRgb(TEXT_MUTED));
+  doc.text('POSITIVE (' + safePct + '%)', margin + typeBoxW / 2, y + 8.2, { align: 'center' });
 
-  // Needs Attention tile
+  // Opened Needs Attention tile
   doc.setFillColor(254, 242, 244);
-  doc.roundedRect(margin, y + 15, typeBoxW, 13, 2, 2, 'F');
+  doc.roundedRect(margin, y + 11, typeBoxW, 9.5, 2, 2, 'F');
   doc.setFillColor(...hexToRgb(ACCENT_RED));
-  doc.rect(margin, y + 15, 3, 13, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...hexToRgb(ACCENT_RED));
-  doc.text(String(agg?.unsafe || 0), margin + typeBoxW / 2, y + 22, { align: 'center' });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(5.5); doc.setTextColor(...hexToRgb(TEXT_MUTED));
-  doc.text('NEEDS ATTENTION (' + (100 - safePct) + '%)', margin + typeBoxW / 2, y + 26, { align: 'center' });
+  doc.rect(margin, y + 11, 3, 9.5, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...hexToRgb(ACCENT_RED));
+  doc.text(String(needsOpenCount), margin + typeBoxW / 2, y + 16, { align: 'center' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(5); doc.setTextColor(...hexToRgb(TEXT_MUTED));
+  doc.text('OPENED NEEDS ATTN (' + needsOpenPct + '%)', margin + typeBoxW / 2, y + 19.2, { align: 'center' });
+
+  // Closed Needs Attention tile
+  doc.setFillColor(239, 246, 255);
+  doc.roundedRect(margin, y + 22, typeBoxW, 9.5, 2, 2, 'F');
+  doc.setFillColor(59, 130, 246);
+  doc.rect(margin, y + 22, 3, 9.5, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(59, 130, 246);
+  doc.text(String(needsClosedCount), margin + typeBoxW / 2, y + 27, { align: 'center' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(5); doc.setTextColor(...hexToRgb(TEXT_MUTED));
+  doc.text('CLOSED NEEDS ATTN (' + needsClosedPct + '%)', margin + typeBoxW / 2, y + 30.2, { align: 'center' });
 
   // Weekly Trend Chart on right side
   const trendX = margin + typeBoxW + 8;
@@ -316,7 +331,7 @@ export async function generateObservationStatsPdf({ agg, filters, contractorStat
     doc.text(w.label || '', bx + bw / 2, y + maxBarH + 4, { align: 'center' });
   });
 
-  y += 32;
+  y += 35;
 
   // ── 4. Observations by Safety Category ──
   y = drawSectionTitle(doc, 'Observations by Safety Category', y, pageW);
@@ -342,8 +357,8 @@ export async function generateObservationStatsPdf({ agg, filters, contractorStat
     doc.text('No contractor data recorded for the selected filters.', margin, y + 6);
     y += 14;
   } else {
-    const colWidths = [46, 16, 18, 20, 18, 16, 16, 16, 16];
-    const headers = ['Contractor', 'Total', 'Positive', 'Needs Attn', 'Pos Rate', 'Open', 'Assigned', 'Resolved', 'Closed'];
+    const colWidths = [42, 14, 16, 17, 17, 16, 14, 16, 14, 14];
+    const headers = ['Contractor', 'Total', 'Positive', 'NA Open', 'NA Closed', 'Pos Rate', 'Open', 'Assigned', 'Resolved', 'Closed'];
     const colX = [margin];
     colWidths.forEach((w, i) => { if (i > 0) colX.push(colX[i - 1] + colWidths[i - 1]); });
 
@@ -377,11 +392,14 @@ export async function generateObservationStatsPdf({ agg, filters, contractorStat
       doc.line(margin, y + 6.5, margin + contentW, y + 6.5);
 
       const posRate = cs.total > 0 ? Math.round((cs.positive / cs.total) * 100) : 0;
+      const naOpen = cs.needsAttentionOpen !== undefined ? cs.needsAttentionOpen : (cs.needsAttention || 0);
+      const naClosed = cs.needsAttentionClosed !== undefined ? cs.needsAttentionClosed : 0;
       const rowData = [
         cs.name,
         String(cs.total || 0),
         String(cs.positive || 0),
-        String(cs.needsAttention || 0),
+        String(naOpen),
+        String(naClosed),
         `${posRate}%`,
         String(cs.open || 0),
         String(cs.assigned || 0),
@@ -392,7 +410,11 @@ export async function generateObservationStatsPdf({ agg, filters, contractorStat
       rowData.forEach((val, i) => {
         doc.setFont('helvetica', i === 0 || i === 1 ? 'bold' : 'normal');
         doc.setFontSize(6.5);
-        if (i === 4) {
+        if (i === 3) {
+          doc.setTextColor(227, 43, 80);
+        } else if (i === 4) {
+          doc.setTextColor(59, 130, 246);
+        } else if (i === 5) {
           if (posRate >= 60) doc.setTextColor(45, 122, 79);
           else if (posRate >= 40) doc.setTextColor(192, 125, 16);
           else doc.setTextColor(227, 43, 80);

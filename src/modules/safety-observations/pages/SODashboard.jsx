@@ -192,7 +192,7 @@ const processSOData = (data) => {
   const contractorMap = {};
   const catMap = {};
   const riskMap = { Critical: 0, High: 0, Medium: 0, Low: 0 };
-  let safe = 0, unsafe = 0;
+  let safe = 0, unsafe = 0, needsAttentionOpen = 0, needsAttentionClosed = 0;
   const weeklyCounts = [0, 0, 0, 0, 0, 0, 0, 0];
 
   (data || []).forEach(obs => {
@@ -210,7 +210,11 @@ const processSOData = (data) => {
 
     const isPositive = obs.obsType === "Positive" || obs.observationType === "POSITIVE";
     if (isPositive) safe++;
-    else unsafe++;
+    else {
+      unsafe++;
+      if (String(obs.status || "").toUpperCase() === "CLOSED") needsAttentionClosed++;
+      else needsAttentionOpen++;
+    }
 
     const contractorName = obs.contractor || obs.assignedContractorName || 'Unassigned';
     if (!contractorMap[contractorName]) contractorMap[contractorName] = { id: contractorName, thisWeek: 0, lastWeek: 0, total: 0 };
@@ -219,10 +223,14 @@ const processSOData = (data) => {
     if (days >= 7 && days < 14) contractorMap[contractorName].lastWeek++;
 
     const catName = obs.category || obs.safetyCategory || 'General';
-    catMap[catName] = (catMap[catName] || { total: 0, safe: 0, unsafe: 0 });
+    catMap[catName] = (catMap[catName] || { total: 0, safe: 0, unsafe: 0, unsafeOpen: 0, unsafeClosed: 0 });
     catMap[catName].total++;
     if (isPositive) catMap[catName].safe++;
-    else catMap[catName].unsafe++;
+    else {
+      catMap[catName].unsafe++;
+      if (String(obs.status || "").toUpperCase() === "CLOSED") catMap[catName].unsafeClosed++;
+      else catMap[catName].unsafeOpen++;
+    }
     
     const rawRisk = String(obs.riskLevel || obs.risk || obs.severity || obs.actualSeverity || '').toUpperCase().trim();
     let rLevel = 'Low';
@@ -243,7 +251,7 @@ const processSOData = (data) => {
     return c;
   }).sort((a, b) => b.thisWeek - a.thisWeek);
 
-  const categories = Object.keys(catMap).map(k => ({ name: k, count: catMap[k].total, safe: catMap[k].safe, unsafe: catMap[k].unsafe })).sort((a, b) => b.count - a.count);
+  const categories = Object.keys(catMap).map(k => ({ name: k, count: catMap[k].total, safe: catMap[k].safe, unsafe: catMap[k].unsafe, unsafeOpen: catMap[k].unsafeOpen, unsafeClosed: catMap[k].unsafeClosed })).sort((a, b) => b.count - a.count);
   const severity = [
     { level: 'Critical', count: riskMap['Critical'] || 0, color: '#8F1B32' },
     { level: 'High', count: riskMap['High'] || 0, color: '#E32B50' },
@@ -263,7 +271,7 @@ const processSOData = (data) => {
   return {
     total, thisWeek, lastWeek, thisMonth, lastMonth, weeklyAvg,
     kpiCompliance, meetingKPI, totalContractors: contractorKPIs.length,
-    contractorKPIs, categories, weeklyTrend, safe, unsafe, severity, bodyParts
+    contractorKPIs, categories, weeklyTrend, safe, unsafe, needsAttentionOpen, needsAttentionClosed, severity, bodyParts
   };
 };
 
@@ -638,7 +646,24 @@ export default function SODashboard() {
         if (statsRes) setServerStats(statsRes);
 
         const rawList = Array.isArray(listRes) ? listRes : (listRes?.data || []);
-        setObservationsList(rawList);
+        const filteredRaw = rawList.filter((o) => {
+          if (selectedBuildings.length > 0) {
+            const bName = String(o.buildingName || o.building || "").toLowerCase();
+            if (!selectedBuildings.some((b) => bName.includes(b.toLowerCase()))) return false;
+          }
+          if (!isContractor && selectedContractors.length > 0) {
+            const cName = String(o.assignedContractorName || o.contractor || "").toLowerCase();
+            if (!selectedContractors.some((c) => cName.includes(c.toLowerCase()))) return false;
+          }
+          if (startDate || endDate) {
+            const rawDate = o.observationDate || (o.createdTime ? new Date(o.createdTime).toISOString().split("T")[0] : "");
+            const dStr = rawDate ? String(rawDate).slice(0, 10) : "";
+            if (startDate && (!dStr || dStr < startDate)) return false;
+            if (endDate && (!dStr || dStr > endDate)) return false;
+          }
+          return true;
+        });
+        setObservationsList(filteredRaw);
       } catch (err) {
         console.error("Failed to load SO Dashboard data:", err);
         setObservationsList([]);
@@ -651,7 +676,19 @@ export default function SODashboard() {
 
   const agg = useMemo(() => {
     if (serverStats?.total !== undefined && !isContractor) {
-      return serverStats;
+      const hasCatSplit = Array.isArray(serverStats.categories) && serverStats.categories.every(c => c.unsafeOpen !== undefined && c.unsafeClosed !== undefined);
+      if (hasCatSplit || observationsList.length === 0) {
+        return serverStats;
+      }
+      const localCategories = processSOData(observationsList).categories;
+      const localMap = new Map(localCategories.map(c => [c.name, c]));
+      return {
+        ...serverStats,
+        categories: (serverStats.categories || []).map(c => {
+          const localCat = localMap.get(c.name);
+          return localCat ? { ...c, unsafeOpen: localCat.unsafeOpen, unsafeClosed: localCat.unsafeClosed } : c;
+        }),
+      };
     }
     const source = isContractor
       ? observationsList.filter(o => {
@@ -710,9 +747,16 @@ export default function SODashboard() {
 
   const totalSU = (agg.safe || 0) + (agg.unsafe || 0);
   const safePct = totalSU > 0 ? Math.round(((agg.safe || 0) / totalSU) * 100) : 0;
+  const needsTotal = agg.unsafe || 0;
+  const needsOpenCount = agg.needsAttentionOpen !== undefined ? agg.needsAttentionOpen : needsTotal;
+  const needsClosedCount = agg.needsAttentionClosed !== undefined ? agg.needsAttentionClosed : 0;
+  const needsOpenOfTotalPct = totalSU > 0 ? Math.round((needsOpenCount / totalSU) * 100) : 0;
+  const needsClosedOfTotalPct = totalSU > 0 ? Math.round((needsClosedCount / totalSU) * 100) : 0;
   const suRadius = 42;
   const suCircum = 2 * Math.PI * suRadius;
-  const safeLen = (suCircum * safePct) / 100;
+  const safeLen = totalSU > 0 ? (suCircum * (agg.safe || 0)) / totalSU : 0;
+  const openLen = totalSU > 0 ? (suCircum * needsOpenCount) / totalSU : 0;
+  const closedLen = totalSU > 0 ? (suCircum * needsClosedCount) / totalSU : 0;
 
   // ── Contractor-wise Stats (Type & Status breakdown) ──
   const contractorStats = useMemo(() => {
@@ -720,11 +764,16 @@ export default function SODashboard() {
     const map = {};
     src.forEach(obs => {
       const cName = obs.assignedContractorName || obs.contractor || 'Unassigned';
-      if (!map[cName]) map[cName] = { name: cName, total: 0, positive: 0, needsAttention: 0, open: 0, assigned: 0, accepted: 0, resolved: 0, closed: 0, rejected: 0, escalated: 0 };
+      if (!map[cName]) map[cName] = { name: cName, total: 0, positive: 0, needsAttention: 0, needsAttentionOpen: 0, needsAttentionClosed: 0, open: 0, assigned: 0, accepted: 0, resolved: 0, closed: 0, rejected: 0, escalated: 0 };
       map[cName].total++;
       const isPos = obs.observationType === 'POSITIVE' || obs.obsType === 'Positive';
-      if (isPos) map[cName].positive++; else map[cName].needsAttention++;
       const st = String(obs.status || 'OPEN').toUpperCase();
+      if (isPos) map[cName].positive++;
+      else {
+        map[cName].needsAttention++;
+        if (st === 'CLOSED') map[cName].needsAttentionClosed++;
+        else map[cName].needsAttentionOpen++;
+      }
       if (st === 'OPEN') map[cName].open++;
       else if (st === 'ASSIGNED') map[cName].assigned++;
       else if (st === 'ACCEPTED') map[cName].accepted++;
@@ -1146,28 +1195,46 @@ export default function SODashboard() {
           <div className="panel-body">
             <div className="donut-wrap">
               <svg width="118" height="118" viewBox="0 0 118 118" style={{ flexShrink: 0 }}>
-                <circle cx="59" cy="59" r={suRadius} fill="none" stroke="#E32B50" strokeWidth="15" />
-                <circle cx="59" cy="59" r={suRadius} fill="none" stroke="#7BBE97" strokeWidth="15" strokeDasharray={`${safeLen} ${suCircum}`} transform="rotate(-90 59 59)" strokeLinecap="round" />
+                <circle cx="59" cy="59" r={suRadius} fill="none" stroke="#E5E7EB" strokeWidth="15" />
+                {closedLen > 0 && (
+                  <circle cx="59" cy="59" r={suRadius} fill="none" stroke="#3B82F6" strokeWidth="15" strokeDasharray={`${closedLen} ${suCircum}`} strokeDashoffset={-(safeLen + openLen)} transform="rotate(-90 59 59)" />
+                )}
+                {openLen > 0 && (
+                  <circle cx="59" cy="59" r={suRadius} fill="none" stroke="#E32B50" strokeWidth="15" strokeDasharray={`${openLen} ${suCircum}`} strokeDashoffset={-safeLen} transform="rotate(-90 59 59)" />
+                )}
+                {safeLen > 0 && (
+                  <circle cx="59" cy="59" r={suRadius} fill="none" stroke="#7BBE97" strokeWidth="15" strokeDasharray={`${safeLen} ${suCircum}`} transform="rotate(-90 59 59)" strokeLinecap="round" />
+                )}
                 <text x="59" y="56" textAnchor="middle" fontSize="22" fontWeight="800" fill="var(--text-main)">{safePct}%</text>
                 <text x="59" y="72" textAnchor="middle" fontSize="9" fill="var(--text-muted)" letterSpacing="1">POSITIVE</text>
               </svg>
               <div className="donut-legend">
                 <div className="dl"><span className="dl-l"><span className="dl-sw" style={{ background: '#7BBE97' }}></span>Positive</span><span style={{ color: '#7BBE97' }}>{agg.safe || 0} ({safePct}%)</span></div>
-                <div className="dl"><span className="dl-l"><span className="dl-sw" style={{ background: '#E32B50' }}></span>Needs Attention</span><span style={{ color: '#E32B50' }}>{agg.unsafe || 0} ({100 - safePct}%)</span></div>
+                <div className="dl"><span className="dl-l"><span className="dl-sw" style={{ background: '#E32B50' }}></span>Needs Attention (Opened)</span><span style={{ color: '#E32B50' }}>{needsOpenCount} ({needsOpenOfTotalPct}%)</span></div>
+                <div className="dl"><span className="dl-l"><span className="dl-sw" style={{ background: '#3B82F6' }}></span>Needs Attention (Closed)</span><span style={{ color: '#3B82F6' }}>{needsClosedCount} ({needsClosedOfTotalPct}%)</span></div>
                 <div className="dl" style={{ marginTop: 8 }}><span className="dl-l" style={{ color: 'var(--text-muted)' }}>Total observations</span><span>{totalSU}</span></div>
               </div>
             </div>
             
-            <div style={{ marginTop: 24 }}>
+            <div style={{ marginTop: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, marginBottom: 10, flexWrap: 'wrap', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#7BBE97', display: 'inline-block' }}></span>Positive</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#E32B50', display: 'inline-block' }}></span>Opened (Needs Attention)</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#3B82F6', display: 'inline-block' }}></span>Closed (Needs Attention)</span>
+              </div>
               {(agg.categories || []).slice(0, 6).map(cat => {
+                const openCnt = cat.unsafeOpen !== undefined ? cat.unsafeOpen : (cat.unsafe || 0);
+                const closedCnt = cat.unsafeClosed !== undefined ? cat.unsafeClosed : 0;
                 const sp = cat.count > 0 ? (cat.safe / cat.count) * 100 : 0;
-                const up = 100 - sp;
+                const op = cat.count > 0 ? (openCnt / cat.count) * 100 : 0;
+                const cp = cat.count > 0 ? (closedCnt / cat.count) * 100 : 0;
                 return (
                   <div key={cat.name} className="su-catrow">
                     <span className="name">{cat.name}</span>
                     <div className="stack">
-                      {cat.safe > 0 && <span className="seg" style={{ width: `${sp}%`, background: '#7BBE97' }}>{cat.safe}</span>}
-                      {cat.unsafe > 0 && <span className="seg" style={{ width: `${up}%`, background: '#E32B50' }}>{cat.unsafe}</span>}
+                      {cat.safe > 0 && <span className="seg" style={{ width: `${sp}%`, background: '#7BBE97' }} title={`Positive: ${cat.safe}`}>{cat.safe}</span>}
+                      {openCnt > 0 && <span className="seg" style={{ width: `${op}%`, background: '#E32B50' }} title={`Opened (Needs Attention): ${openCnt}`}>{openCnt}</span>}
+                      {closedCnt > 0 && <span className="seg" style={{ width: `${cp}%`, background: '#3B82F6' }} title={`Closed (Needs Attention): ${closedCnt}`}>{closedCnt}</span>}
                     </div>
                   </div>
                 );

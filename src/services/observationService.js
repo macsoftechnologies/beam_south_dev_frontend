@@ -99,7 +99,11 @@ export const observationService = {
    * Department Action: Close Observation (Sign-off)
    */
   async closeObservation(id, payload) {
-    const response = await api.put(`observations/${id}/close`, payload);
+    let headers = {};
+    if (payload instanceof FormData) {
+      headers["Content-Type"] = "multipart/form-data";
+    }
+    const response = await api.put(`observations/${id}/close`, payload, { headers });
     return response.data;
   },
 
